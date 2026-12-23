@@ -1,0 +1,45 @@
+<!--
+  Phase 00 Thermal Receipt HTML Template Foundation (80mm Roll, Arabic RTL, Local Cairo Font).
+  STRICT BUSINESS RULE (ERP-28 / FR-SAL-05):
+  Customer-facing thermal receipts MUST NEVER display internal employee commission rates/earnings
+  or internal purchase/inventory costs.
+-->
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <title>إيصال بيع حراري — مودرن أستور</title>
+    <style>
+      @page {
+        size: 80mm auto;
+        margin: 0;
+      }
+      body {
+        width: 72mm;
+        margin: 0 auto;
+        padding: 4mm 2mm;
+        font-family: 'Cairo', Tahoma, sans-serif;
+        font-size: 12px;
+        color: #000;
+        direction: rtl;
+      }
+      .header {
+        text-align: center;
+        border-bottom: 1px dashed #000;
+        padding-bottom: 6px;
+        margin-bottom: 6px;
+      }
+      .title {
+        font-size: 16px;
+        font-weight: 700;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="header">
+      <div class="title">مودرن أستور</div>
+      <div>معدات ومستلزمات مغاسل السيارات وضواغط الهواء</div>
+    </div>
+    <!-- Final line-item bindings implemented in Phase 06 upon schema approval -->
+  </body>
+</html>

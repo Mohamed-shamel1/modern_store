@@ -1,0 +1,36 @@
+<!--
+  Phase 00 Maintenance Physical Device Identification Label Template (ERP-30 / FR-MNT-02).
+  Displays: MNT Reference, Customer Name, Device Type/Model, and Intake Date.
+  Privacy Note (FR-MNT-02): Avoid printing customer phone numbers unnecessarily on exposed physical tags.
+-->
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <title>ملصق تعريف جهاز صيانة — مودرن أستور</title>
+    <style>
+      body {
+        width: 72mm;
+        margin: 0 auto;
+        padding: 3mm;
+        border: 2px solid #000;
+        font-family: 'Cairo', Tahoma, sans-serif;
+        direction: rtl;
+        color: #000;
+      }
+      .mnt-ref {
+        font-size: 18px;
+        font-weight: 700;
+        text-align: center;
+        border-bottom: 1px solid #000;
+        padding-bottom: 4px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="mnt-ref">{{MNT_REFERENCE}}</div>
+    <div><strong>العميل:</strong> {{CUSTOMER_NAME}}</div>
+    <div><strong>الجهاز:</strong> {{DEVICE_SUMMARY}}</div>
+    <div><strong>تاريخ الاستلام:</strong> {{INTAKE_DATE}}</div>
+  </body>
+</html>

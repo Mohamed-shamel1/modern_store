@@ -1,0 +1,47 @@
+{
+  "name": "@modern-store/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Electron desktop shell for Modern Store ERP (مودرن أستور)",
+  "main": "./dist/main.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "dev": "npm run build && cross-env ELECTRON_RENDERER_URL=http://127.0.0.1:5173 electron .",
+    "pack:dir": "npm run build && electron-builder --dir"
+  },
+  "dependencies": {
+    "@modern-store/shared-config": "0.1.0",
+    "@modern-store/shared-types": "0.1.0"
+  },
+  "devDependencies": {
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.modernstore.erp",
+    "productName": "Modern Store ERP",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "../frontend/dist",
+        "to": "frontend"
+      }
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "deleteAppDataOnUninstall": false
+    }
+  }
+}

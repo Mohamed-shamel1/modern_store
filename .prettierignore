@@ -1,0 +1,10 @@
+node_modules/
+dist/
+build/
+out/
+release/
+coverage/
+playwright-report/
+test-results/
+package-lock.json
+docs/requirements/Equipment_ERP_PRD_V1.0.md

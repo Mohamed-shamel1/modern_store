@@ -1,0 +1,172 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { createAuthMiddleware } from '../middleware/auth.middleware.js';
+import type { SessionStore } from '../services/identity.repository.js';
+import { roundMoney } from '../utils/inventory-math.js';
+
+export type TreasuryAccountCode = 'CASH_MAIN' | 'VODAFONE_CASH' | 'INSTAPAY';
+
+export interface TreasuryShiftRecord {
+  id: string;
+  status: 'OPEN' | 'CLOSED';
+  openingCash: number;
+  expectedCash: number;
+  countedCash: number | null;
+  varianceCash: number | null;
+  varianceReason: string | null;
+}
+
+const openShiftSchema = z.object({
+  openingCash: z.number().min(0).default(0),
+});
+
+const closeShiftSchema = z.object({
+  countedCash: z.number().min(0),
+  varianceReason: z.string().trim().optional().nullable(),
+});
+
+const recordTxSchema = z.object({
+  accountCode: z.enum(['CASH_MAIN', 'VODAFONE_CASH', 'INSTAPAY']),
+  amount: z.number().positive('المبلغ يجب أن يكون أكبر من صفر'),
+  descriptionAr: z.string().trim().min(2, 'البيان مطلوب'),
+});
+
+/**
+ * Operational treasury & cashier shift engine (FR-FIN-01, FR-FIN-02).
+ * Strictly separates physical CASH_MAIN drawer counts from electronic wallets.
+ */
+export function createMemoryTreasuryStore() {
+  const balances: Record<TreasuryAccountCode, number> = {
+    CASH_MAIN: 0,
+    VODAFONE_CASH: 0,
+    INSTAPAY: 0,
+  };
+  let activeShift: TreasuryShiftRecord | null = null;
+  const expenses: Array<{
+    id: string;
+    accountCode: TreasuryAccountCode;
+    amount: number;
+    descriptionAr: string;
+  }> = [];
+
+  return {
+    getBalances: () => ({ ...balances }),
+    getActiveShift: () => activeShift,
+    listExpenses: () => expenses,
+    openShift(openingCash: number) {
+      activeShift = {
+        id: `shift-1`,
+        status: 'OPEN',
+        openingCash: roundMoney(openingCash),
+        expectedCash: roundMoney(openingCash),
+        countedCash: null,
+        varianceCash: null,
+        varianceReason: null,
+      };
+      balances.CASH_MAIN = roundMoney(openingCash);
+      return activeShift;
+    },
+    recordCollection(accountCode: TreasuryAccountCode, amount: number) {
+      balances[accountCode] = roundMoney(balances[accountCode] + amount);
+      // Electronic wallets NEVER affect physical cash drawer expectedCash (FR-FIN-02)
+      if (accountCode === 'CASH_MAIN' && activeShift?.status === 'OPEN') {
+        activeShift.expectedCash = roundMoney(activeShift.expectedCash + amount);
+      }
+      return balances[accountCode];
+    },
+    recordExpense(accountCode: TreasuryAccountCode, amount: number, descriptionAr: string) {
+      balances[accountCode] = roundMoney(balances[accountCode] - amount);
+      if (accountCode === 'CASH_MAIN' && activeShift?.status === 'OPEN') {
+        activeShift.expectedCash = roundMoney(activeShift.expectedCash - amount);
+      }
+      const exp = { id: `exp-${expenses.length + 1}`, accountCode, amount, descriptionAr };
+      expenses.push(exp);
+      return exp;
+    },
+    closeShift(countedCash: number, varianceReason?: string | null) {
+      if (!activeShift || activeShift.status !== 'OPEN') {
+        return { error: { status: 409, code: 'NO_OPEN_SHIFT', messageAr: 'لا توجد وردية مفتوحة' } };
+      }
+      const variance = roundMoney(countedCash - activeShift.expectedCash);
+      if (variance !== 0 && (!varianceReason || varianceReason.trim().length < 2)) {
+        return {
+          error: {
+            status: 400,
+            code: 'VARIANCE_REASON_REQUIRED',
+            messageAr: 'يجب كتابة سبب العجز أو الزيادة عند وجود فرق في جرد الدرج',
+          },
+        };
+      }
+      activeShift.countedCash = roundMoney(countedCash);
+      activeShift.varianceCash = variance;
+      activeShift.varianceReason = varianceReason ?? null;
+      activeShift.status = 'CLOSED';
+      return { shift: activeShift };
+    },
+  };
+}
+
+export function createTreasuryRouter(
+  store: ReturnType<typeof createMemoryTreasuryStore>,
+  sessions: SessionStore,
+): Router {
+  const router = Router();
+  const { requireAuth, requireRole } = createAuthMiddleware(sessions);
+  router.use(requireAuth(), requireRole('OWNER'));
+
+  router.get('/balances', (_req, res) => {
+    res.status(200).json({ balances: store.getBalances(), activeShift: store.getActiveShift() });
+  });
+
+  router.post('/shifts/open', (req, res) => {
+    const parsed = openShiftSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ code: 'VALIDATION_ERROR', messageAr: 'رصيد الافتتاح غير صحيح' });
+      return;
+    }
+    res.status(201).json({ shift: store.openShift(parsed.data.openingCash) });
+  });
+
+  router.post('/shifts/close', (req, res) => {
+    const parsed = closeShiftSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ code: 'VALIDATION_ERROR', messageAr: 'المبلغ الفعلي غير صحيح' });
+      return;
+    }
+    const result = store.closeShift(parsed.data.countedCash, parsed.data.varianceReason);
+    if (result.error) {
+      res.status(result.error.status).json({
+        code: result.error.code,
+        messageAr: result.error.messageAr,
+      });
+      return;
+    }
+    res.status(200).json({ shift: result.shift });
+  });
+
+  router.post('/collections', (req, res) => {
+    const parsed = recordTxSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ code: 'VALIDATION_ERROR', messageAr: 'بيانات التحصيل غير صحيحة' });
+      return;
+    }
+    const balance = store.recordCollection(parsed.data.accountCode, parsed.data.amount);
+    res.status(201).json({ accountCode: parsed.data.accountCode, balance });
+  });
+
+  router.post('/expenses', (req, res) => {
+    const parsed = recordTxSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ code: 'VALIDATION_ERROR', messageAr: 'بيانات المصروف غير صحيحة' });
+      return;
+    }
+    const expense = store.recordExpense(
+      parsed.data.accountCode,
+      parsed.data.amount,
+      parsed.data.descriptionAr,
+    );
+    res.status(201).json({ expense, balances: store.getBalances() });
+  });
+
+  return router;
+}

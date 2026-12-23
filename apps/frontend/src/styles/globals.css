@@ -1,0 +1,93 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  /* Default: Dark Industrial Theme — exact Modern Store SVG logo palette (#121214 / #DC2626 / #FFFFFF) */
+  :root {
+    --background: 240 6% 7%;
+    --foreground: 0 0% 97%;
+
+    --card: 240 6% 11%;
+    --card-foreground: 0 0% 97%;
+
+    --sidebar: 240 7% 6%;
+    --sidebar-foreground: 0 0% 88%;
+    --sidebar-muted: 240 5% 58%;
+    --sidebar-border: 240 6% 15%;
+    --sidebar-hover: 240 6% 12%;
+
+    /* Exact logo red #DC2626 */
+    --primary: 0 72% 51%;
+    --primary-foreground: 0 0% 100%;
+
+    --secondary: 240 6% 17%;
+    --secondary-foreground: 0 0% 95%;
+
+    --muted: 240 5% 15%;
+    --muted-foreground: 240 5% 70%;
+
+    --accent: 0 55% 18%;
+    --accent-foreground: 0 85% 90%;
+
+    --destructive: 354 78% 42%;
+    --destructive-foreground: 0 0% 100%;
+
+    --border: 240 6% 22%;
+    --input: 240 6% 28%;
+    --ring: 0 72% 51%;
+
+    --radius: 0.625rem;
+  }
+
+  /* Light Theme — Clean White Showroom Mode matching Modern Store Black + Red identity */
+  :root.light {
+    --background: 0 0% 96.5%;
+    --foreground: 240 6% 8%;
+
+    --card: 0 0% 100%;
+    --card-foreground: 240 6% 8%;
+
+    --sidebar: 0 0% 100%;
+    --sidebar-foreground: 240 6% 14%;
+    --sidebar-muted: 240 5% 44%;
+    --sidebar-border: 240 6% 88%;
+    --sidebar-hover: 240 6% 95%;
+
+    /* Exact logo red #DC2626 */
+    --primary: 0 72% 48%;
+    --primary-foreground: 0 0% 100%;
+
+    --secondary: 240 6% 92%;
+    --secondary-foreground: 240 6% 12%;
+
+    --muted: 240 5% 93%;
+    --muted-foreground: 240 5% 36%;
+
+    --accent: 0 75% 95%;
+    --accent-foreground: 0 74% 38%;
+
+    --destructive: 354 80% 38%;
+    --destructive-foreground: 0 0% 100%;
+
+    --border: 240 6% 84%;
+    --input: 240 6% 78%;
+    --ring: 0 72% 48%;
+  }
+
+  html {
+    direction: rtl;
+    font-family: 'Cairo', 'Segoe UI', Tahoma, sans-serif;
+    font-size: 16px;
+  }
+
+  body {
+    @apply overflow-x-hidden bg-background text-foreground transition-colors duration-200;
+    line-height: 1.65;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .pb-safe {
+    padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+  }
+}
