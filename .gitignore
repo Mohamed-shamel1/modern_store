@@ -36,6 +36,7 @@ logs/
 *.log
 npm-debug.log*
 *.sql
+!prisma/migrations/**/*.sql
 *.dump
 *.bak
 *.enc
