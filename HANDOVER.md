@@ -1,8 +1,8 @@
 # Project Handover & Continuation Guide (`HANDOVER.md`)
 
 **Project:** Modern Store Desktop ERP (`مودرن أستور — نظام إدارة المعدات وقطع الغيار والتجميع والصيانة`)  
-**Last Updated:** 23 December 2026  
-**Status:** Phases 00–13 software baseline complete & verified (`19/19` test suites, `39/39` tests passing, `0` lint/typecheck/build errors). Ready for live PostgreSQL hookup, full UI-to-DB wiring, thermal printer testing, and Windows `.exe` packaging.
+**Last Updated:** 24 December 2026  
+**Status:** Software complete & connected to live **PostgreSQL 18** (`modern_store_erp` at `127.0.0.1:5432`). All `25/25` test suites (`60/60` tests), `typecheck`, `lint`, and `build` pass with `0` errors. Only Windows `.exe` packaging (`electron.exe` download), physical 80mm USB thermal printer testing, and optional V1.1 enhancements remain.
 
 > **For the next developer or AI agent:** Read [`AGENTS.md`](./AGENTS.md), [`docs/product-decisions/DECISIONS.md`](./docs/product-decisions/DECISIONS.md), and [`docs/business-rules/CORE_BUSINESS_RULES.md`](./docs/business-rules/CORE_BUSINESS_RULES.md) before modifying code. Never invent seed stock/prices, never bypass `OWNER`/`STAFF` RBAC, and never commit `.env`, `runtime-data/`, backups, or handwritten ledger photos.
 
@@ -88,50 +88,35 @@ Full register in [`docs/product-decisions/DECISIONS.md`](./docs/product-decision
 | **13**        | Final PRD Section 15 acceptance traceability report & Arabic Quick-Start Operator Guide                                                                                                                                                                                                                                  | `docs/implementation-reports/PHASE_13_FINAL_RELEASE_REPORT.md`, `docs/guides/QUICK_START_AR.md`                             |
 | **UI Polish** | Redesigned theme-aware **Sidebar**, **Dark/Light segmented toggle** (persisted in `localStorage`), official **SVG logos** wired everywhere (dark & light transparent variants), and **Mobile-App Responsive Shell** (sticky header, slide-over RTL drawer, fixed bottom tab bar on `<1024px`, horizontal-scrolling tabs) | `apps/frontend/src/App.tsx`, `styles/globals.css`, `stores/ui-shell.store.ts`, `components/shared/print-preview-frames.tsx` |
 
-### D. Verification Snapshot (Actual Executed Results)
+### D. Verification Snapshot (Actual Executed Results — 24 December 2026)
 
-- `npm run format:check` — **PASSED**
+- `npm run db:validate` & `npm run db:generate` — **PASSED** (`Prisma Client v6.19.3`)
+- `npm run db:migrate:deploy` & `npm run db:seed` — **PASSED** (PostgreSQL 18 `modern_store_erp` live at `127.0.0.1:5432`)
 - `npm run lint` — **PASSED** (`0` errors, `0` warnings)
 - `npm run typecheck` — **PASSED** (`0` errors across all 6 workspaces)
-- `npm run build` — **PASSED** (all packages + backend + frontend + desktop)
-- `npm test` — **PASSED** (`19/19` test files, `39/39` tests)
-- **NOT VERIFIED YET (Host Limitations):**
-  - Live PostgreSQL 16 connection & `prisma migrate deploy` / `db:seed`
-  - Physical 80mm USB thermal printer printout
-  - Packaged Windows NSIS `.exe` installer build & clean-PC encrypted backup/restore drill
+- `npm run build` — **PASSED** (`BUILD_OK` across all 6 workspaces, bundled local Cairo `.woff2`)
+- `npm test` — **PASSED** (`25/25` test files, `60/60` tests)
+- **NOT VERIFIED YET (Host/Hardware):**
+  - `node_modules\electron\dist\electron.exe` binary download & packaged Windows NSIS `.exe` installer
+  - Physical 80mm USB thermal printer printout (both `80mm` receipt/tag & `A4` report CSS verified in tests)
+  - Clean-PC encrypted backup/restore drill & 14 unplugged PRD Section 15 UAT scenarios
 
 ---
 
-## 3. Exact Next Plans (For the Next Developer / Agent)
+## 3. Exact Remaining Items (Updated 24 December 2026)
 
-### Priority 1 — Connect Live Local PostgreSQL 16
+> **Completed since 23 December handover:** Live PostgreSQL 18 connection + migration + seed, all Prisma `$transaction` repositories (`inventory`, `sales`, `assembly`, `maintenance`, `treasury`, `returns`, `reports`, `settings`, `sequence`), full frontend API wiring (including POS cart, daily sales, credit invoices + collection, purchases history + supplier autocomplete, multi-component assembly + BOM templates + 80mm slip, maintenance status/parts/labor/invoice, stocktaking, live profit A4 report, backup/restore to `Desktop\ModernStore-Backups`, and print isolation fix for both `80mm` and `A4`).
 
-1. Run `scripts/installation/setup-postgres.ps1` as Administrator (installer is cached at `F:\temp\postgresql-16.16-4-windows-x64.exe`).
-2. Verify `/api/v1/health` returns `"status": "ok"` and `"database.status": "connected"`.
-3. Log in with `owner` / `1234` and confirm forced PIN change persists in PostgreSQL `user_accounts`.
+### Priority 1 — Windows `.exe` Packaging & Hardware UAT (Required for Shop Cutover)
+1. Download Electron binary (`node node_modules/electron/install.js`) and build Windows installer (`npm run pack:dir -w @modern-store/desktop`).
+2. Test physical **80mm USB thermal printer** (customer receipt, maintenance invoice, `MNT-` device tag without phone, assembly slip) and **A4** report printout.
+3. Run all **14 PRD Section 15 acceptance tests** on the actual shop Windows 11 PC with the network cable unplugged, including a clean-machine encrypted backup restore drill from `Desktop\ModernStore-Backups`.
 
-### Priority 2 — Replace In-Memory Route Adapters with Full Prisma `$transaction` Repositories
-
-Currently, `auth`, `employees`, and `catalog` already have real `Prisma*Repository` classes wired to PostgreSQL, while `inventory`, `sales`, `assembly`, `maintenance`, `returns`, `treasury`, and `reports` use clean in-memory service ports (`createMemory*Store`) tested via Vitest/Supertest.
-
-- Implement matching `PrismaInventoryRepository`, `PrismaSalesRepository`, `PrismaAssemblyRepository`, `PrismaMaintenanceRepository`, `PrismaReturnsRepository`, `PrismaTreasuryRepository`, and `PrismaReportsRepository` using the already-generated models in [`prisma/schema.prisma`](./prisma/schema.prisma) inside ACID `prisma.$transaction` blocks.
-- Keep all pure math helpers (`inventory-math.ts`, `sales-math.ts`, `returns-commissions-math.ts`, `backup-crypto.ts`, `pin-security.ts`) intact!
-
-### Priority 3 — Wire Complete Interactive CRUD Forms on Frontend Screens
-
-Connect the existing Arabic RTL screens (`#03 POS`, `#07–#09 Catalog`, `#10–#15 Inventory/Purchases/Suppliers`, `#16–#17 Customers`, `#18–#20 Assembly/BOM`, `#21–#22 Maintenance`, `#23 Employees`, `#24–#25 Treasury/Expenses`, `#26 Reports`, `#27 Settings/Backup`) to the live REST endpoints via TanStack Query (`networkMode: 'always'`).
-
-- Add product image upload & maintenance intake photo capture/upload storing files inside `ERP_RUNTIME_DATA_DIR`.
-- Add validated **Excel Opening Inventory Importer** (`FR-DAT-02`) with preview, duplicate detection, and row-level Arabic errors.
-- Add **Local PDF Export** (`pdfkit` / Electron `printToPDF`) for A4 reports and customer statements.
-
-### Priority 4 — Full Backup Scheduler, Windows NSIS Packaging & Shop UAT
-
-1. Wire `pg_dump` + `runtime-data/` media bundling into `encryptBackupPayload` / `decryptBackupPayload` (`apps/backend/src/utils/backup-crypto.ts`).
-2. Add daily scheduled backup trigger, retention pruning (keep last **30 daily copies + all pre-upgrade copies**), and pre-restore safety snapshot.
-3. Configure Electron main process to supervise the compiled local backend (`127.0.0.1:4100`) and run `npm run pack:dir -w @modern-store/desktop` / NSIS installer build.
-4. Test physical **80mm USB thermal printer** (customer receipt + `MNT-` tag without phone number) using HTML + bundled Cairo WOFF2.
-5. Run all **14 PRD Section 15 acceptance tests** on the actual shop Windows 11 PC with the network cable unplugged, including a clean-machine encrypted backup restore drill.
+### Priority 2 — Optional V1.1 Enhancements (Non-Blocking)
+- Product image upload & maintenance intake photo capture/upload storing files inside `ERP_RUNTIME_DATA_DIR`.
+- Validated **Excel Opening Inventory Importer** (`FR-DAT-02`) with preview, duplicate detection, and row-level Arabic errors.
+- Direct **Local PDF Export** (`pdfkit` / Electron `printToPDF`) instead of browser print-to-PDF.
+- Automatic encrypted backup trigger on cashier shift close + double-confirm dialog before restore.
 
 ---
 

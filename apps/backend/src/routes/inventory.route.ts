@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { type AuthenticatedRequest, createAuthMiddleware } from '../middleware/auth.middleware.js';
-import type { SessionStore } from '../services/identity.repository.js';
+import { DatabaseUnavailableError, type SessionStore } from '../services/identity.repository.js';
+import { InventoryDomainError } from '../services/inventory.repository.js';
 import {
   allocateLandedCosts,
   calculateMovingWeightedAverage,
@@ -162,24 +163,124 @@ export function createInventoryRouter(
   const { requireAuth, requireRole } = createAuthMiddleware(sessions);
   router.use(requireAuth());
 
-  router.get('/balances', async (req: AuthenticatedRequest, res) => {
-    const balances = await service.listBalances();
-    const isOwner = req.authUser!.role === 'OWNER';
-    res.status(200).json({
-      balances: balances.map((b) => ({
-        ...b,
-        availableQty: roundQty(b.onHandQty - b.reservedQty),
-        mwaCost: isOwner ? b.mwaCost : null,
-      })),
+  router.get('/purchases', requireRole('OWNER'), async (_req, res) => {
+    try {
+      const maybeRepo = service as InventoryServicePort & {
+        listPurchases?: () => Promise<unknown[]>;
+      };
+      const purchases = maybeRepo.listPurchases ? await maybeRepo.listPurchases() : [];
+      res.status(200).json({ purchases });
+    } catch (error) {
+      if (error instanceof DatabaseUnavailableError) {
+        res.status(503).json({
+          code: 'DATABASE_UNAVAILABLE',
+          messageAr: 'قاعدة البيانات المحلية غير متصلة حالياً',
+        });
+        return;
+      }
+      res.status(500).json({ code: 'INTERNAL_ERROR', messageAr: 'تعذر تحميل فواتير الشراء' });
+    }
+  });
+
+  router.get('/suppliers', requireRole('OWNER'), async (_req, res) => {
+    try {
+      const maybeRepo = service as InventoryServicePort & {
+        listSuppliers?: () => Promise<unknown[]>;
+      };
+      const suppliers = maybeRepo.listSuppliers ? await maybeRepo.listSuppliers() : [];
+      res.status(200).json({ suppliers });
+    } catch (error) {
+      if (error instanceof DatabaseUnavailableError) {
+        res.status(503).json({
+          code: 'DATABASE_UNAVAILABLE',
+          messageAr: 'قاعدة البيانات المحلية غير متصلة حالياً',
+        });
+        return;
+      }
+      res.status(500).json({ code: 'INTERNAL_ERROR', messageAr: 'تعذر تحميل قائمة الموردين' });
+    }
+  });
+
+  router.post('/suppliers', requireRole('OWNER'), async (req, res) => {
+    const schema = z.object({
+      name: z.string().trim().min(2, 'اسم المورد مطلوب'),
+      phone: z.string().trim().max(40).optional().nullable(),
+      address: z.string().trim().max(250).optional().nullable(),
+      notes: z.string().trim().max(500).optional().nullable(),
     });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        code: 'VALIDATION_ERROR',
+        messageAr: parsed.error.issues[0]?.message ?? 'بيانات المورد غير صحيحة',
+      });
+      return;
+    }
+    try {
+      const maybeRepo = service as InventoryServicePort & {
+        createSupplier?: (input: z.infer<typeof schema>) => Promise<unknown>;
+      };
+      if (!maybeRepo.createSupplier) {
+        res.status(501).json({
+          code: 'NOT_IMPLEMENTED',
+          messageAr: 'إضافة الموردين تتطلب الاتصال بقاعدة البيانات المحلية',
+        });
+        return;
+      }
+      const supplier = await maybeRepo.createSupplier(parsed.data);
+      res.status(201).json({ supplier, messageAr: 'تم إضافة المورد بنجاح' });
+    } catch (error) {
+      if (error instanceof DatabaseUnavailableError) {
+        res.status(503).json({
+          code: 'DATABASE_UNAVAILABLE',
+          messageAr: 'قاعدة البيانات المحلية غير متصلة حالياً',
+        });
+        return;
+      }
+      res.status(500).json({ code: 'INTERNAL_ERROR', messageAr: 'تعذر إضافة المورد' });
+    }
+  });
+
+  router.get('/balances', async (req: AuthenticatedRequest, res) => {
+    try {
+      const balances = await service.listBalances();
+      const isOwner = req.authUser!.role === 'OWNER';
+      res.status(200).json({
+        balances: balances.map((b) => ({
+          ...b,
+          availableQty: roundQty(b.onHandQty - b.reservedQty),
+          mwaCost: isOwner ? b.mwaCost : null,
+        })),
+      });
+    } catch (error) {
+      if (error instanceof DatabaseUnavailableError) {
+        res.status(503).json({
+          code: 'DATABASE_UNAVAILABLE',
+          messageAr: 'قاعدة البيانات المحلية غير متصلة حالياً',
+        });
+        return;
+      }
+      res.status(500).json({ code: 'INTERNAL_ERROR', messageAr: 'تعذر تحميل أرصدة المخزون' });
+    }
   });
 
   router.get('/movements', requireRole('OWNER'), async (_req, res) => {
-    const movements = await service.listMovements();
-    res.status(200).json({ movements });
+    try {
+      const movements = await service.listMovements();
+      res.status(200).json({ movements });
+    } catch (error) {
+      if (error instanceof DatabaseUnavailableError) {
+        res.status(503).json({
+          code: 'DATABASE_UNAVAILABLE',
+          messageAr: 'قاعدة البيانات المحلية غير متصلة حالياً',
+        });
+        return;
+      }
+      res.status(500).json({ code: 'INTERNAL_ERROR', messageAr: 'تعذر تحميل حركات المخزون' });
+    }
   });
 
-  router.post('/purchases/confirm', requireRole('OWNER'), async (req, res) => {
+  router.post('/purchases/confirm', requireRole('OWNER'), async (req: AuthenticatedRequest, res) => {
     const parsed = confirmPurchaseSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({
@@ -188,8 +289,23 @@ export function createInventoryRouter(
       });
       return;
     }
-    const receipt = await service.confirmPurchaseReceipt(parsed.data);
-    res.status(receipt.replayed ? 200 : 201).json({ receipt });
+    try {
+      const receipt = await service.confirmPurchaseReceipt(parsed.data);
+      res.status(receipt.replayed ? 200 : 201).json({ receipt });
+    } catch (error) {
+      if (error instanceof InventoryDomainError) {
+        res.status(error.statusCode).json({ code: error.code, messageAr: error.messageAr });
+        return;
+      }
+      if (error instanceof DatabaseUnavailableError) {
+        res.status(503).json({
+          code: 'DATABASE_UNAVAILABLE',
+          messageAr: 'قاعدة البيانات المحلية غير متصلة حالياً',
+        });
+        return;
+      }
+      res.status(500).json({ code: 'INTERNAL_ERROR', messageAr: 'تعذر تأكيد فاتورة الشراء' });
+    }
   });
 
   return router;

@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { createAuthMiddleware } from '../middleware/auth.middleware.js';
-import type { SessionStore } from '../services/identity.repository.js';
+import { type AuthenticatedRequest, createAuthMiddleware } from '../middleware/auth.middleware.js';
+import { DatabaseUnavailableError, type SessionStore } from '../services/identity.repository.js';
 import { roundMoney } from '../utils/inventory-math.js';
 
 export type TreasuryAccountCode = 'CASH_MAIN' | 'VODAFONE_CASH' | 'INSTAPAY';
@@ -106,66 +106,155 @@ export function createMemoryTreasuryStore() {
   };
 }
 
+export interface TreasuryServicePort {
+  getBalances(): Record<TreasuryAccountCode, number> | Promise<Record<TreasuryAccountCode, number>>;
+  getActiveShift(): TreasuryShiftRecord | null | Promise<TreasuryShiftRecord | null>;
+  openShift(openingCash: number): TreasuryShiftRecord | Promise<TreasuryShiftRecord>;
+  recordCollection(
+    accountCode: TreasuryAccountCode,
+    amount: number,
+    descriptionAr: string,
+  ): number | Promise<number>;
+  recordExpense(
+    accountCode: TreasuryAccountCode,
+    amount: number,
+    descriptionAr: string,
+  ):
+    | { id: string; accountCode: TreasuryAccountCode; amount: number; descriptionAr: string }
+    | Promise<{ id: string; accountCode: TreasuryAccountCode; amount: number; descriptionAr: string }>;
+  closeShift(countedCash: number, varianceReason?: string | null):
+    | {
+        shift?: TreasuryShiftRecord;
+        error?: { status: number; code: string; messageAr: string };
+      }
+    | Promise<{
+        shift?: TreasuryShiftRecord;
+        error?: { status: number; code: string; messageAr: string };
+      }>;
+}
+
 export function createTreasuryRouter(
-  store: ReturnType<typeof createMemoryTreasuryStore>,
+  store: TreasuryServicePort,
   sessions: SessionStore,
 ): Router {
   const router = Router();
   const { requireAuth, requireRole } = createAuthMiddleware(sessions);
   router.use(requireAuth(), requireRole('OWNER'));
 
-  router.get('/balances', (_req, res) => {
-    res.status(200).json({ balances: store.getBalances(), activeShift: store.getActiveShift() });
+  router.get('/balances', async (_req, res) => {
+    try {
+      res.status(200).json({
+        balances: await store.getBalances(),
+        activeShift: await store.getActiveShift(),
+      });
+    } catch (error) {
+      if (error instanceof DatabaseUnavailableError) {
+        res.status(503).json({
+          code: 'DATABASE_UNAVAILABLE',
+          messageAr: 'قاعدة البيانات المحلية غير متصلة حالياً',
+        });
+        return;
+      }
+      res.status(500).json({ code: 'INTERNAL_ERROR', messageAr: 'تعذر تحميل أرصدة الخزينة' });
+    }
   });
 
-  router.post('/shifts/open', (req, res) => {
+  router.post('/shifts/open', async (req: AuthenticatedRequest, res) => {
     const parsed = openShiftSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ code: 'VALIDATION_ERROR', messageAr: 'رصيد الافتتاح غير صحيح' });
       return;
     }
-    res.status(201).json({ shift: store.openShift(parsed.data.openingCash) });
+    try {
+      res.status(201).json({ shift: await store.openShift(parsed.data.openingCash) });
+    } catch (error) {
+      if (error instanceof DatabaseUnavailableError) {
+        res.status(503).json({
+          code: 'DATABASE_UNAVAILABLE',
+          messageAr: 'قاعدة البيانات المحلية غير متصلة حالياً',
+        });
+        return;
+      }
+      res.status(500).json({ code: 'INTERNAL_ERROR', messageAr: 'تعذر فتح الوردية' });
+    }
   });
 
-  router.post('/shifts/close', (req, res) => {
+  router.post('/shifts/close', async (req: AuthenticatedRequest, res) => {
     const parsed = closeShiftSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ code: 'VALIDATION_ERROR', messageAr: 'المبلغ الفعلي غير صحيح' });
       return;
     }
-    const result = store.closeShift(parsed.data.countedCash, parsed.data.varianceReason);
-    if (result.error) {
-      res.status(result.error.status).json({
-        code: result.error.code,
-        messageAr: result.error.messageAr,
-      });
-      return;
+    try {
+      const result = await store.closeShift(parsed.data.countedCash, parsed.data.varianceReason);
+      if (result.error) {
+        res.status(result.error.status).json({
+          code: result.error.code,
+          messageAr: result.error.messageAr,
+        });
+        return;
+      }
+      res.status(200).json({ shift: result.shift });
+    } catch (error) {
+      if (error instanceof DatabaseUnavailableError) {
+        res.status(503).json({
+          code: 'DATABASE_UNAVAILABLE',
+          messageAr: 'قاعدة البيانات المحلية غير متصلة حالياً',
+        });
+        return;
+      }
+      res.status(500).json({ code: 'INTERNAL_ERROR', messageAr: 'تعذر إغلاق الوردية' });
     }
-    res.status(200).json({ shift: result.shift });
   });
 
-  router.post('/collections', (req, res) => {
+  router.post('/collections', async (req: AuthenticatedRequest, res) => {
     const parsed = recordTxSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ code: 'VALIDATION_ERROR', messageAr: 'بيانات التحصيل غير صحيحة' });
       return;
     }
-    const balance = store.recordCollection(parsed.data.accountCode, parsed.data.amount);
-    res.status(201).json({ accountCode: parsed.data.accountCode, balance });
+    try {
+      const balance = await store.recordCollection(
+        parsed.data.accountCode,
+        parsed.data.amount,
+        parsed.data.descriptionAr,
+      );
+      res.status(201).json({ accountCode: parsed.data.accountCode, balance });
+    } catch (error) {
+      if (error instanceof DatabaseUnavailableError) {
+        res.status(503).json({
+          code: 'DATABASE_UNAVAILABLE',
+          messageAr: 'قاعدة البيانات المحلية غير متصلة حالياً',
+        });
+        return;
+      }
+      res.status(500).json({ code: 'INTERNAL_ERROR', messageAr: 'تعذر تسجيل التحصيل' });
+    }
   });
 
-  router.post('/expenses', (req, res) => {
+  router.post('/expenses', async (req: AuthenticatedRequest, res) => {
     const parsed = recordTxSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ code: 'VALIDATION_ERROR', messageAr: 'بيانات المصروف غير صحيحة' });
       return;
     }
-    const expense = store.recordExpense(
-      parsed.data.accountCode,
-      parsed.data.amount,
-      parsed.data.descriptionAr,
-    );
-    res.status(201).json({ expense, balances: store.getBalances() });
+    try {
+      const expense = await store.recordExpense(
+        parsed.data.accountCode,
+        parsed.data.amount,
+        parsed.data.descriptionAr,
+      );
+      res.status(201).json({ expense, balances: await store.getBalances() });
+    } catch (error) {
+      if (error instanceof DatabaseUnavailableError) {
+        res.status(503).json({
+          code: 'DATABASE_UNAVAILABLE',
+          messageAr: 'قاعدة البيانات المحلية غير متصلة حالياً',
+        });
+        return;
+      }
+      res.status(500).json({ code: 'INTERNAL_ERROR', messageAr: 'تعذر تسجيل المصروف' });
+    }
   });
 
   return router;

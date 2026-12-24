@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { createAuthMiddleware } from '../middleware/auth.middleware.js';
-import type { SessionStore } from '../services/identity.repository.js';
+import { type AuthenticatedRequest, createAuthMiddleware } from '../middleware/auth.middleware.js';
+import { DatabaseUnavailableError, type SessionStore } from '../services/identity.repository.js';
 import {
   assertAvailableStock,
   calculateMovingWeightedAverage,
@@ -149,19 +149,102 @@ export function createMemoryAssemblyStore(initialStock: SimpleStockItem[] = []) 
   };
 }
 
+export interface AssemblyServicePort {
+  listOrders(): AssemblyOrderRecord[] | Promise<AssemblyOrderRecord[]>;
+  completeAssembly(input: z.infer<typeof completeAssemblySchema>):
+    | { order: AssemblyOrderRecord; replayed: boolean }
+    | Promise<{ order: AssemblyOrderRecord; replayed: boolean }>;
+}
+
 export function createAssemblyRouter(
-  store: ReturnType<typeof createMemoryAssemblyStore>,
+  store: AssemblyServicePort,
   sessions: SessionStore,
 ): Router {
   const router = Router();
   const { requireAuth } = createAuthMiddleware(sessions);
   router.use(requireAuth());
 
-  router.get('/orders', (_req, res) => {
-    res.status(200).json({ orders: store.listOrders() });
+  router.get('/templates', async (_req, res) => {
+    try {
+      const maybeRepo = store as AssemblyServicePort & {
+        listBomTemplates?: () => Promise<unknown[]>;
+      };
+      const templates = maybeRepo.listBomTemplates ? await maybeRepo.listBomTemplates() : [];
+      res.status(200).json({ templates });
+    } catch (error) {
+      if (error instanceof DatabaseUnavailableError) {
+        res.status(503).json({
+          code: 'DATABASE_UNAVAILABLE',
+          messageAr: 'قاعدة البيانات المحلية غير متصلة حالياً',
+        });
+        return;
+      }
+      res.status(500).json({ code: 'INTERNAL_ERROR', messageAr: 'تعذر تحميل قوالب التجميع' });
+    }
   });
 
-  router.post('/orders/complete', (req, res) => {
+  router.post('/templates', async (req, res) => {
+    const schema = z.object({
+      nameAr: z.string().trim().min(2, 'اسم قالب التجميع مطلوب'),
+      finishedProductId: z.string().uuid('اختر المنتج النهائي'),
+      lines: z
+        .array(
+          z.object({
+            componentProductId: z.string().uuid('اختر المكوّن'),
+            standardQty: z.number().positive(),
+          }),
+        )
+        .min(1, 'أضف مكوّناً واحداً على الأقل'),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        code: 'VALIDATION_ERROR',
+        messageAr: parsed.error.issues[0]?.message ?? 'بيانات قالب التجميع غير صحيحة',
+      });
+      return;
+    }
+    try {
+      const maybeRepo = store as AssemblyServicePort & {
+        createBomTemplate?: (input: z.infer<typeof schema>) => Promise<unknown>;
+      };
+      if (!maybeRepo.createBomTemplate) {
+        res.status(501).json({
+          code: 'NOT_IMPLEMENTED',
+          messageAr: 'حفظ القوالب يتطلب الاتصال بقاعدة البيانات المحلية',
+        });
+        return;
+      }
+      const template = await maybeRepo.createBomTemplate(parsed.data);
+      res.status(201).json({ template, messageAr: 'تم حفظ قالب التجميع بنجاح' });
+    } catch (error) {
+      if (error instanceof DatabaseUnavailableError) {
+        res.status(503).json({
+          code: 'DATABASE_UNAVAILABLE',
+          messageAr: 'قاعدة البيانات المحلية غير متصلة حالياً',
+        });
+        return;
+      }
+      res.status(500).json({ code: 'INTERNAL_ERROR', messageAr: 'تعذر حفظ قالب التجميع' });
+    }
+  });
+
+  router.get('/orders', async (_req, res) => {
+    try {
+      res.status(200).json({ orders: await store.listOrders() });
+    } catch (error) {
+      if (error instanceof DatabaseUnavailableError) {
+        res.status(503).json({
+          code: 'DATABASE_UNAVAILABLE',
+          messageAr: 'قاعدة البيانات المحلية غير متصلة حالياً',
+        });
+        return;
+      }
+      res.status(500).json({ code: 'INTERNAL_ERROR', messageAr: 'تعذر تحميل أوامر التجميع' });
+    }
+  });
+
+  router.post('/orders/complete', async (req: AuthenticatedRequest, res) => {
     const parsed = completeAssemblySchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({
@@ -171,11 +254,18 @@ export function createAssemblyRouter(
       return;
     }
     try {
-      const result = store.completeAssembly(parsed.data);
+      const result = await store.completeAssembly(parsed.data);
       res.status(result.replayed ? 200 : 201).json(result);
     } catch (error) {
       if (error instanceof InsufficientStockError) {
         res.status(409).json({ code: 'INSUFFICIENT_STOCK', messageAr: error.message });
+        return;
+      }
+      if (error instanceof DatabaseUnavailableError) {
+        res.status(503).json({
+          code: 'DATABASE_UNAVAILABLE',
+          messageAr: 'قاعدة البيانات المحلية غير متصلة حالياً',
+        });
         return;
       }
       res.status(500).json({ code: 'INTERNAL_ERROR', messageAr: 'تعذر إتمام أمر التجميع' });

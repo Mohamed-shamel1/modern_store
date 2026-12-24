@@ -6,25 +6,24 @@ import { APP_METADATA } from '@modern-store/shared-config';
 import type { ApiErrorResponse } from '@modern-store/shared-types';
 import { env } from './config/env.js';
 import { openApiSpecification } from './docs/openapi.js';
-import { createAssemblyRouter, createMemoryAssemblyStore } from './routes/assembly.route.js';
+import { createAssemblyRouter, type AssemblyServicePort } from './routes/assembly.route.js';
 import { createAuthRouter } from './routes/auth.route.js';
 import { createCatalogRouter } from './routes/catalog.route.js';
 import { createEmployeesRouter } from './routes/employees.route.js';
 import { healthRouter } from './routes/health.route.js';
 import {
   createMaintenanceRouter,
-  createMemoryMaintenanceStore,
+  type MaintenanceServicePort,
 } from './routes/maintenance.route.js';
 import { createReportsRouter } from './routes/reports.route.js';
 import { createReturnsRouter } from './routes/returns.route.js';
-import { createMemoryTreasuryStore, createTreasuryRouter } from './routes/treasury.route.js';
+import { createSettingsRouter } from './routes/settings.route.js';
+import { createTreasuryRouter, type TreasuryServicePort } from './routes/treasury.route.js';
 import {
   createInventoryRouter,
-  createMemoryInventoryStore,
   type InventoryServicePort,
 } from './routes/inventory.route.js';
 import {
-  createMemorySalesStore,
   createSalesRouter,
   type SalesServicePort,
 } from './routes/sales.route.js';
@@ -34,15 +33,21 @@ import {
   PrismaIdentityRepository,
   SessionStore,
 } from './services/identity.repository.js';
+import { PrismaAssemblyRepository } from './services/assembly.repository.js';
+import { PrismaInventoryRepository } from './services/inventory.repository.js';
+import { PrismaMaintenanceRepository } from './services/maintenance.repository.js';
+import { PrismaSettingsAndReportsRepository } from './services/reports.repository.js';
+import { PrismaSalesRepository } from './services/sales.repository.js';
+import { PrismaTreasuryRepository } from './services/treasury.repository.js';
 
 export interface CreateAppOptions {
   identityRepo?: IdentityRepository;
   catalogRepo?: CatalogRepository;
   inventoryStore?: InventoryServicePort;
   salesStore?: SalesServicePort;
-  assemblyStore?: ReturnType<typeof createMemoryAssemblyStore>;
-  maintenanceStore?: ReturnType<typeof createMemoryMaintenanceStore>;
-  treasuryStore?: ReturnType<typeof createMemoryTreasuryStore>;
+  assemblyStore?: AssemblyServicePort;
+  maintenanceStore?: MaintenanceServicePort;
+  treasuryStore?: TreasuryServicePort;
   sessions?: SessionStore;
 }
 
@@ -50,11 +55,12 @@ export function createApp(options?: CreateAppOptions): Express {
   const app = express();
   const identityRepo = options?.identityRepo ?? new PrismaIdentityRepository();
   const catalogRepo = options?.catalogRepo ?? new PrismaCatalogRepository();
-  const inventoryStore = options?.inventoryStore ?? createMemoryInventoryStore();
-  const salesStore = options?.salesStore ?? createMemorySalesStore();
-  const assemblyStore = options?.assemblyStore ?? createMemoryAssemblyStore();
-  const maintenanceStore = options?.maintenanceStore ?? createMemoryMaintenanceStore();
-  const treasuryStore = options?.treasuryStore ?? createMemoryTreasuryStore();
+  const inventoryStore = options?.inventoryStore ?? new PrismaInventoryRepository();
+  const salesStore = options?.salesStore ?? new PrismaSalesRepository();
+  const assemblyStore = options?.assemblyStore ?? new PrismaAssemblyRepository();
+  const maintenanceStore = options?.maintenanceStore ?? new PrismaMaintenanceRepository();
+  const treasuryStore = options?.treasuryStore ?? new PrismaTreasuryRepository();
+  const settingsRepo = new PrismaSettingsAndReportsRepository();
   const sessions = options?.sessions ?? new SessionStore();
 
   app.use(
@@ -101,6 +107,7 @@ export function createApp(options?: CreateAppOptions): Express {
   );
   app.use(`${APP_METADATA.apiBasePath}/returns`, createReturnsRouter(sessions));
   app.use(`${APP_METADATA.apiBasePath}/reports`, createReportsRouter(sessions));
+  app.use(`${APP_METADATA.apiBasePath}/settings`, createSettingsRouter(settingsRepo, sessions));
   app.use(`${APP_METADATA.apiBasePath}/treasury`, createTreasuryRouter(treasuryStore, sessions));
 
   // Standardized Arabic 404 handler

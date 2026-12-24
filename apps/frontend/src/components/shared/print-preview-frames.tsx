@@ -20,7 +20,7 @@ export function ThermalPreviewFrame({
       <span className="text-sm font-semibold text-muted-foreground">{title}</span>
       <div
         dir="rtl"
-        className="w-[302px] rounded-md border-2 border-dashed border-slate-400 bg-white p-4 font-sans text-black shadow-md"
+        className="thermal-print-target w-[302px] rounded-md border-2 border-dashed border-slate-400 bg-white p-4 font-sans text-black shadow-md print:m-0 print:w-[76mm] print:rounded-none print:border-0 print:p-2 print:shadow-none"
       >
         <div className="border-b border-dashed border-slate-500 pb-3 text-center">
           <img
@@ -55,7 +55,7 @@ export function A4PreviewFrame({
     <div
       dir="rtl"
       className={cn(
-        'mx-auto w-full max-w-3xl rounded-lg border-2 border-border bg-white p-8 text-black shadow-md',
+        'a4-print-target mx-auto w-full max-w-3xl rounded-lg border-2 border-border bg-white p-8 text-black shadow-md print:m-0 print:max-w-none print:rounded-none print:border-0 print:shadow-none',
         className,
       )}
     >

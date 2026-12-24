@@ -28,5 +28,28 @@ All notable changes to the **Modern Store Desktop ERP (`مودرن أستور`)*
 - **Phase 09:** `OWNER`-only linked sales returns, quarantine routing, proportional commission reversal, and `OD-04` credit-sale collection eligibility (`#06`).
 - **Phase 10:** `OWNER`-only Treasury separating physical Cash Drawer from `Vodafone Cash` / `InstaPay`, shift close variance reason enforcement, and operating expenses (`#24–#25`).
 - **Phase 11:** Stale-stocktake conflict guard (`409`), operational profit calculation (`FR-REP-03`), and offline Arabic RTL `ExcelJS` `.xlsx` export (`#12`, `#26`).
+
+## [1.0.0-rc2] — 2026-12-24
+
+### Added & Connected (Live PostgreSQL Wiring, Real UX & Release Readiness)
+
+- **Live PostgreSQL 18 Connected:** Applied `20261223000000_phase02_initial_schema` to `modern_store_erp` (`127.0.0.1:5432`) and ran safe zero-invented-stock seed (`owner` / `1234`).
+- **Full Prisma `$transaction` Repositories:** Replaced all remaining in-memory default adapters with real PostgreSQL repositories (`sequence.service.ts`, `inventory.repository.ts`, `sales.repository.ts`, `assembly.repository.ts`, `maintenance.repository.ts`, `treasury.repository.ts`, `returns.repository.ts`, `reports.repository.ts`) while preserving `createMemory*Store` for fast isolated unit tests.
+- **New Backend Endpoints:**
+  - `GET /api/v1/sales/daily-summary?date=YYYY-MM-DD` (combines `POS_SALE` + `MAINTENANCE` invoices in `Africa/Cairo`).
+  - `GET /api/v1/sales/customers`, `GET /api/v1/sales/customers/:id/invoices`, `POST /api/v1/sales/invoices/:id/collect` (credit collection linked to active `CashShift` + `OD-04` commission eligibility).
+  - `GET /api/v1/inventory/purchases`, `GET/POST /api/v1/inventory/suppliers`.
+  - `GET/POST /api/v1/assembly/templates` (versioned BOM templates).
+  - `PATCH /api/v1/maintenance/orders/:id/status` (workshop status transitions + `deliveredAt`).
+  - `GET /api/v1/reports/live-profit?from=...&to=...` (real COGS & operating expenses operational profit).
+  - `GET/PUT /api/v1/settings`, `GET /api/v1/settings/dashboard-summary`, `GET /api/v1/settings/backups`, `POST /api/v1/settings/backup-now` (`pg_dump` + `AES-256-GCM`, defaults to `Desktop\ModernStore-Backups`, 30-copy manual retention keeping all safety/pre-upgrade copies), and `POST /api/v1/settings/restore-backup` (`PRE_RESTORE_SAFETY` snapshot + `psql --single-transaction`).
+- **Frontend Live Wiring & UX Fixes:**
+  - Added Header **تسجيل الخروج** button, physical keyboard + **Show/Hide PIN** toggle on `#01`, and **تغيير رمز الدخول (PIN)** inside Settings.
+  - Added live **مبيعات اليوم** (`DailySalesScreen`) and dedicated **الآجل** (`CreditInvoicesScreen`, clickable from Dashboard KPI card).
+  - Added real inline **إضافة موظف**, **إضافة تصنيف**, **إضافة منتج**, **POS cart & checkout**, **فواتير الشراء** (separate history tab + supplier `<datalist>` autocomplete), **multi-component Assembly cart + printable 80mm slip**, **BOM Templates**, **Maintenance parts + labor + status auto-link**, **Stocktaking live variance screen**, and **Live Operational Profit A4 report**.
+  - Plain Arabic translations for all stock movement types and locations (`المعرض`, `المخزن الرئيسي`, `الورشة`).
+  - **Bug Fixes:** Fixed multi-location stock deduction fallback in Maintenance & Assembly (`SHOWROOM` vs `WORKSHOP` `المتاح: 0` mismatch) and fixed blank A4 report print regression by adding `.a4-print-target` alongside `.thermal-print-target` in `@media print`.
+- **Desktop Packaging Prep:** Updated `apps/desktop/src/main.ts` to supervise packaged local backend (`fork`) and stop cleanly on exit; added `backend/dist` & `prisma` to `extraResources`.
+- **Expanded Tests:** Added `settings.test.ts`, `sequence.service.test.ts`, `worst-case-scenarios.test.ts`, `features-unit.test.tsx`, `worst-case-ui.test.tsx`, and `print-reports.test.tsx` → **`25/25` test files, `60/60` tests passing**.
 - **Phase 12:** `AES-256-GCM` + `SHA-256` encrypted backup/restore crypto engine and `#27` Settings & Backup policy screen (`OD-07`).
 - **Phase 13:** Final acceptance traceability matrix, security audit (`PHASE_13_FINAL_RELEASE_REPORT.md`), and plain-Arabic Quick-Start Guide (`QUICK_START_AR.md`).

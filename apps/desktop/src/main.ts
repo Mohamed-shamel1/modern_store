@@ -1,4 +1,6 @@
 import path from 'node:path';
+import fs from 'node:fs';
+import { fork, type ChildProcess } from 'node:child_process';
 import { app, BrowserWindow, ipcMain, session } from 'electron';
 import { APP_METADATA } from '@modern-store/shared-config';
 import type { DesktopRuntimeInfo, SystemHealthResponse } from '@modern-store/shared-types';
@@ -7,6 +9,39 @@ import { IPC_CHANNELS } from './ipc-channels';
 const API_BASE_URL =
   process.env.ERP_LOCAL_API_URL ||
   `http://${APP_METADATA.defaultApiHost}:${APP_METADATA.defaultApiPort}${APP_METADATA.apiBasePath}`;
+
+let backendProcess: ChildProcess | null = null;
+
+function startPackagedBackendIfNeeded(): void {
+  if (process.env.ELECTRON_RENDERER_URL) {
+    // In development mode, `npm run dev` manages the backend process.
+    return;
+  }
+
+  const backendEntry = path.join(process.resourcesPath, 'backend', 'dist', 'index.js');
+  if (!fs.existsSync(backendEntry)) {
+    return;
+  }
+
+  const runtimeDataDir = path.join(app.getPath('userData'), 'runtime-data');
+  backendProcess = fork(backendEntry, [], {
+    env: {
+      ...process.env,
+      NODE_ENV: 'production',
+      API_HOST: APP_METADATA.defaultApiHost,
+      API_PORT: String(APP_METADATA.defaultApiPort),
+      ERP_RUNTIME_DATA_DIR: runtimeDataDir,
+    },
+    stdio: 'ignore',
+  });
+}
+
+function stopBackendProcess(): void {
+  if (backendProcess && !backendProcess.killed) {
+    backendProcess.kill('SIGTERM');
+    backendProcess = null;
+  }
+}
 
 function registerIpcHandlers(): void {
   ipcMain.handle(IPC_CHANNELS.GET_RUNTIME_INFO, async (): Promise<DesktopRuntimeInfo> => {
@@ -94,6 +129,7 @@ function createMainWindow(): BrowserWindow {
 }
 
 void app.whenReady().then(() => {
+  startPackagedBackendIfNeeded();
   configureOfflineContentSecurityPolicy();
   registerIpcHandlers();
   createMainWindow();
@@ -105,7 +141,12 @@ void app.whenReady().then(() => {
   });
 });
 
+app.on('before-quit', () => {
+  stopBackendProcess();
+});
+
 app.on('window-all-closed', () => {
+  stopBackendProcess();
   if (process.platform !== 'darwin') {
     app.quit();
   }

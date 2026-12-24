@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { ProductFormScreen } from './features/catalog/product-form-screen';
@@ -6,7 +7,12 @@ import { ProductsScreen } from './features/catalog/products-screen';
 
 describe('Phase 04 Catalog Arabic RTL UI', () => {
   it('ProductFormScreen uses progressive disclosure (optional specs collapsed by default)', () => {
-    render(<ProductFormScreen />);
+    const queryClient = new QueryClient();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ProductFormScreen />
+      </QueryClientProvider>,
+    );
 
     expect(screen.getByLabelText(/اسم المنتج/)).toBeDefined();
     expect(screen.queryByLabelText('الماركة')).toBeNull();
@@ -41,10 +47,19 @@ describe('Phase 04 Catalog Arabic RTL UI', () => {
       },
     ];
 
-    const { rerender } = render(<ProductsScreen role="OWNER" products={sample} />);
+    const queryClient = new QueryClient();
+    const { rerender } = render(
+      <QueryClientProvider client={queryClient}>
+        <ProductsScreen role="OWNER" products={sample} />
+      </QueryClientProvider>,
+    );
     expect(screen.getByText('تكلفة الشراء')).toBeDefined();
 
-    rerender(<ProductsScreen role="STAFF" products={sample} />);
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <ProductsScreen role="STAFF" products={sample} />
+      </QueryClientProvider>,
+    );
     expect(screen.queryByText('تكلفة الشراء')).toBeNull();
   });
 });

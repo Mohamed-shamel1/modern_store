@@ -1,10 +1,11 @@
 import * as React from 'react';
-import { Delete, KeyRound, Lock, Shield, UserCheck } from 'lucide-react';
+import { Delete, Eye, EyeOff, KeyRound, Lock, Shield, UserCheck } from 'lucide-react';
 import { APP_METADATA } from '@modern-store/shared-config';
 import type { LoginResponseDto, OperatorCardDto } from '@modern-store/shared-types';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
 import { ApiClientError, apiRequest } from '@/lib/api-client';
 
 const DEFAULT_FALLBACK_OPERATORS: OperatorCardDto[] = [
@@ -28,8 +29,9 @@ export interface PinLoginScreenProps {
 const KEYPAD_DIGITS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
 
 /**
- * Screen #01: Arabic RTL PIN Login with large touch/click numeric keypad
- * and approved 2-role operator cards (OWNER | STAFF).
+ * Screen #01: Arabic RTL PIN Login with large touch/click numeric keypad,
+ * direct physical keyboard input, show/hide PIN toggle, and approved 2-role
+ * operator cards (OWNER | STAFF).
  */
 export function PinLoginScreen({
   operators,
@@ -39,8 +41,10 @@ export function PinLoginScreen({
   const operatorList = operators && operators.length > 0 ? operators : DEFAULT_FALLBACK_OPERATORS;
   const [selectedUsername, setSelectedUsername] = React.useState(operatorList[0]!.username);
   const [pin, setPin] = React.useState('');
+  const [showPin, setShowPin] = React.useState(false);
   const [errorAr, setErrorAr] = React.useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
+  const pinInputRef = React.useRef<HTMLInputElement | null>(null);
 
   const selectedOperator =
     operatorList.find((op) => op.username === selectedUsername) ?? operatorList[0]!;
@@ -88,6 +92,11 @@ export function PinLoginScreen({
     }
   };
 
+  // Focus the keyboard PIN input automatically so typing works immediately
+  React.useEffect(() => {
+    pinInputRef.current?.focus();
+  }, [selectedUsername]);
+
   return (
     <div
       dir="rtl"
@@ -101,7 +110,9 @@ export function PinLoginScreen({
             className="h-24 w-24 rounded-xl bg-[#121214] object-contain p-2 shadow-md ring-1 ring-white/10"
           />
           <CardTitle className="mt-3 text-2xl">{APP_METADATA.brandNameAr}</CardTitle>
-          <CardDescription>اختر المستخدم ثم أدخل رمز الدخول (PIN)</CardDescription>
+          <CardDescription>
+            اختر المستخدم ثم أدخل رمز الدخول (PIN) بالكيبورد أو لوحة الأرقام
+          </CardDescription>
         </CardHeader>
 
         <CardContent className="space-y-6">
@@ -146,24 +157,40 @@ export function PinLoginScreen({
             })}
           </div>
 
-          {/* Masked PIN Dots Display */}
+          {/* Direct Keyboard PIN Input + Show/Hide Toggle */}
           <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
             <div className="rounded-xl border-2 border-input bg-background px-4 py-4 text-center">
               <div className="flex items-center justify-center gap-2 text-sm font-semibold text-muted-foreground">
                 <Lock className="h-4 w-4" />
                 <span>رمز الدخول للحساب: {selectedOperator.displayNameAr}</span>
               </div>
-              <div
-                aria-label="رمز الدخول المدخل"
-                className="mt-3 flex h-10 items-center justify-center gap-3 text-3xl tracking-widest text-navy"
-              >
-                {pin.length === 0 ? (
-                  <span className="text-base font-normal text-muted-foreground">••••</span>
-                ) : (
-                  Array.from({ length: pin.length }).map((_, i) => (
-                    <span key={i} className="inline-block h-4 w-4 rounded-full bg-primary" />
-                  ))
-                )}
+              <div className="mx-auto mt-3 flex max-w-xs items-center gap-2" dir="ltr">
+                <Input
+                  ref={pinInputRef}
+                  type={showPin ? 'text' : 'password'}
+                  inputMode="numeric"
+                  autoComplete="off"
+                  maxLength={8}
+                  value={pin}
+                  onChange={(e) => {
+                    const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, 8);
+                    setErrorAr(null);
+                    setPin(digitsOnly);
+                  }}
+                  placeholder="••••"
+                  aria-label="رمز الدخول المدخل"
+                  className="h-12 text-center text-2xl font-bold tracking-[0.35em]"
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="lg"
+                  aria-label={showPin ? 'إخفاء رمز الدخول' : 'إظهار رمز الدخول'}
+                  onClick={() => setShowPin((prev) => !prev)}
+                  className="h-12 px-3"
+                >
+                  {showPin ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+                </Button>
               </div>
             </div>
 

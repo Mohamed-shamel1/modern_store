@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { createAuthMiddleware } from '../middleware/auth.middleware.js';
-import type { SessionStore } from '../services/identity.repository.js';
+import { type AuthenticatedRequest, createAuthMiddleware } from '../middleware/auth.middleware.js';
+import { DatabaseUnavailableError, type SessionStore } from '../services/identity.repository.js';
 import {
   assertAvailableStock,
   InsufficientStockError,
@@ -27,7 +27,7 @@ export interface MaintenanceOrderRecord {
   deviceTypeAr: string;
   deviceBrandModel: string | null;
   reportedDefectAr: string;
-  status: 'RECEIVED' | 'INSPECTING' | 'IN_REPAIR' | 'AWAITING_PARTS' | 'COMPLETED' | 'DELIVERED';
+  status: 'RECEIVED' | 'INSPECTING' | 'IN_REPAIR' | 'AWAITING_PARTS' | 'COMPLETED' | 'DELIVERED' | 'CANCELLED';
   intakeDateIso: string;
   deviceTagText: string;
   usedParts: MaintenanceUsedPart[];
@@ -50,6 +50,18 @@ const issuePartSchema = z.object({
   nameAr: z.string().min(1),
   qty: z.number().positive(),
   chargedUnitPrice: z.number().min(0),
+});
+
+const updateStatusSchema = z.object({
+  status: z.enum([
+    'RECEIVED',
+    'INSPECTING',
+    'IN_REPAIR',
+    'AWAITING_PARTS',
+    'COMPLETED',
+    'DELIVERED',
+    'CANCELLED',
+  ]),
 });
 
 const generateInvoiceSchema = z.object({
@@ -150,6 +162,12 @@ export function createMemoryMaintenanceStore(
       issuedIdempotency.set(input.idempotencyKey, part);
       return { part, replayed: false };
     },
+    updateOrderStatus(orderId: string, status: MaintenanceOrderRecord['status']) {
+      const order = orders.find((o) => o.id === orderId);
+      if (!order) return null;
+      order.status = status;
+      return order;
+    },
     generateCustomerInvoice(orderId: string, input: z.infer<typeof generateInvoiceSchema>) {
       const order = orders.find((o) => o.id === orderId);
       if (!order) return null;
@@ -187,19 +205,59 @@ export function createMemoryMaintenanceStore(
   };
 }
 
+export interface MaintenanceServicePort {
+  listOrders(): MaintenanceOrderRecord[] | Promise<MaintenanceOrderRecord[]>;
+  createIntake(
+    input: z.infer<typeof createIntakeSchema>,
+  ): MaintenanceOrderRecord | Promise<MaintenanceOrderRecord>;
+  issueActualPart(orderId: string, input: z.infer<typeof issuePartSchema>):
+    | { part: MaintenanceUsedPart; replayed: boolean }
+    | null
+    | Promise<{ part: MaintenanceUsedPart; replayed: boolean } | null>;
+  generateCustomerInvoice(orderId: string, input: z.infer<typeof generateInvoiceSchema>):
+    | {
+        invoiceCode: string;
+        customerName: string;
+        stockDeductionsOnInvoice: number;
+        usedParts: Array<{ nameAr: string; qty: number; unitPrice: number; lineTotal: number }>;
+        serviceLines: Array<{ descriptionAr: string; laborCharge: number }>;
+        totalPayable: number | null;
+      }
+    | null
+    | Promise<{
+        invoiceCode: string;
+        customerName: string;
+        stockDeductionsOnInvoice: number;
+        usedParts: Array<{ nameAr: string; qty: number; unitPrice: number; lineTotal: number }>;
+        serviceLines: Array<{ descriptionAr: string; laborCharge: number }>;
+        totalPayable: number | null;
+      } | null>;
+}
+
 export function createMaintenanceRouter(
-  store: ReturnType<typeof createMemoryMaintenanceStore>,
+  store: MaintenanceServicePort,
   sessions: SessionStore,
 ): Router {
   const router = Router();
   const { requireAuth } = createAuthMiddleware(sessions);
   router.use(requireAuth());
 
-  router.get('/orders', (_req, res) => {
-    res.status(200).json({ orders: store.listOrders() });
+  router.get('/orders', async (_req, res) => {
+    try {
+      res.status(200).json({ orders: await store.listOrders() });
+    } catch (error) {
+      if (error instanceof DatabaseUnavailableError) {
+        res.status(503).json({
+          code: 'DATABASE_UNAVAILABLE',
+          messageAr: 'قاعدة البيانات المحلية غير متصلة حالياً',
+        });
+        return;
+      }
+      res.status(500).json({ code: 'INTERNAL_ERROR', messageAr: 'تعذر تحميل طلبات الصيانة' });
+    }
   });
 
-  router.post('/orders', (req, res) => {
+  router.post('/orders', async (req: AuthenticatedRequest, res) => {
     const parsed = createIntakeSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({
@@ -208,11 +266,22 @@ export function createMaintenanceRouter(
       });
       return;
     }
-    const order = store.createIntake(parsed.data);
-    res.status(201).json({ order });
+    try {
+      const order = await store.createIntake(parsed.data);
+      res.status(201).json({ order });
+    } catch (error) {
+      if (error instanceof DatabaseUnavailableError) {
+        res.status(503).json({
+          code: 'DATABASE_UNAVAILABLE',
+          messageAr: 'قاعدة البيانات المحلية غير متصلة حالياً',
+        });
+        return;
+      }
+      res.status(500).json({ code: 'INTERNAL_ERROR', messageAr: 'تعذر تسجيل استلام الصيانة' });
+    }
   });
 
-  router.post('/orders/:id/issue-part', (req, res) => {
+  router.post('/orders/:id/issue-part', async (req: AuthenticatedRequest, res) => {
     const id = typeof req.params.id === 'string' ? req.params.id : '';
     const parsed = issuePartSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -223,7 +292,7 @@ export function createMaintenanceRouter(
       return;
     }
     try {
-      const result = store.issueActualPart(id, parsed.data);
+      const result = await store.issueActualPart(id, parsed.data);
       if (!result) {
         res.status(404).json({ code: 'ORDER_NOT_FOUND', messageAr: 'طلب الصيانة غير موجود' });
         return;
@@ -234,23 +303,80 @@ export function createMaintenanceRouter(
         res.status(409).json({ code: 'INSUFFICIENT_STOCK', messageAr: error.message });
         return;
       }
+      if (error instanceof DatabaseUnavailableError) {
+        res.status(503).json({
+          code: 'DATABASE_UNAVAILABLE',
+          messageAr: 'قاعدة البيانات المحلية غير متصلة حالياً',
+        });
+        return;
+      }
       res.status(500).json({ code: 'INTERNAL_ERROR', messageAr: 'تعذر صرف قطعة الغيار' });
     }
   });
 
-  router.post('/orders/:id/generate-invoice', (req, res) => {
+  router.patch('/orders/:id/status', async (req: AuthenticatedRequest, res) => {
+    const id = typeof req.params.id === 'string' ? req.params.id : '';
+    const parsed = updateStatusSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        code: 'VALIDATION_ERROR',
+        messageAr: 'حالة الصيانة غير صالحة',
+      });
+      return;
+    }
+    try {
+      const maybeStore = store as MaintenanceServicePort & {
+        updateOrderStatus?: (
+          orderId: string,
+          status: MaintenanceOrderRecord['status'],
+        ) => MaintenanceOrderRecord | null | Promise<MaintenanceOrderRecord | null>;
+      };
+      if (!maybeStore.updateOrderStatus) {
+        res.status(501).json({ code: 'NOT_IMPLEMENTED', messageAr: 'تحديث الحالة غير مدعوم' });
+        return;
+      }
+      const order = await maybeStore.updateOrderStatus(id, parsed.data.status);
+      if (!order) {
+        res.status(404).json({ code: 'ORDER_NOT_FOUND', messageAr: 'طلب الصيانة غير موجود' });
+        return;
+      }
+      res.status(200).json({ order, messageAr: 'تم تحديث حالة الصيانة بنجاح' });
+    } catch (error) {
+      if (error instanceof DatabaseUnavailableError) {
+        res.status(503).json({
+          code: 'DATABASE_UNAVAILABLE',
+          messageAr: 'قاعدة البيانات المحلية غير متصلة حالياً',
+        });
+        return;
+      }
+      res.status(500).json({ code: 'INTERNAL_ERROR', messageAr: 'تعذر تحديث حالة الصيانة' });
+    }
+  });
+
+  router.post('/orders/:id/generate-invoice', async (req: AuthenticatedRequest, res) => {
     const id = typeof req.params.id === 'string' ? req.params.id : '';
     const parsed = generateInvoiceSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ code: 'VALIDATION_ERROR', messageAr: 'بيانات الفاتورة غير صحيحة' });
       return;
     }
-    const invoice = store.generateCustomerInvoice(id, parsed.data);
-    if (!invoice) {
-      res.status(404).json({ code: 'ORDER_NOT_FOUND', messageAr: 'طلب الصيانة غير موجود' });
-      return;
+    try {
+      const invoice = await store.generateCustomerInvoice(id, parsed.data);
+      if (!invoice) {
+        res.status(404).json({ code: 'ORDER_NOT_FOUND', messageAr: 'طلب الصيانة غير موجود' });
+        return;
+      }
+      res.status(200).json({ invoice });
+    } catch (error) {
+      if (error instanceof DatabaseUnavailableError) {
+        res.status(503).json({
+          code: 'DATABASE_UNAVAILABLE',
+          messageAr: 'قاعدة البيانات المحلية غير متصلة حالياً',
+        });
+        return;
+      }
+      res.status(500).json({ code: 'INTERNAL_ERROR', messageAr: 'تعذر إصدار فاتورة الصيانة' });
     }
-    res.status(200).json({ invoice });
   });
 
   return router;

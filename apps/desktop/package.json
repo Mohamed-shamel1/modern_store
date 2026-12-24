@@ -31,6 +31,14 @@
       {
         "from": "../frontend/dist",
         "to": "frontend"
+      },
+      {
+        "from": "../backend/dist",
+        "to": "backend/dist"
+      },
+      {
+        "from": "../../prisma",
+        "to": "prisma"
       }
     ],
     "win": {

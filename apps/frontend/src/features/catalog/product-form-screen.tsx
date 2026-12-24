@@ -1,6 +1,7 @@
 import * as React from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { PackagePlus } from 'lucide-react';
-import type { MeasurementUnit, ProductType } from '@modern-store/shared-types';
+import type { CategoryDto, MeasurementUnit, ProductDto, ProductType } from '@modern-store/shared-types';
 import { createProductSchema } from '@modern-store/validation';
 import { CollapsibleSection } from '@/components/shared/collapsible-section';
 import { FormField } from '@/components/shared/form-field';
@@ -9,6 +10,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
+import { apiRequest } from '@/lib/api-client';
+import { useAuthStore } from '@/stores/auth.store';
 import { useToastStore } from '@/stores/toast.store';
 
 const SEEDED_CATEGORY_CHOICES = [
@@ -32,13 +35,39 @@ const SEEDED_CATEGORY_CHOICES = [
  * remain collapsed by default per Section 07 & Section 10 UX standards.
  */
 export function ProductFormScreen({ onSaved }: { onSaved?: () => void }): React.JSX.Element {
+  const token = useAuthStore((state) => state.token);
   const pushToast = useToastStore((state) => state.pushToast);
+  const queryClient = useQueryClient();
+
+  const categoriesQuery = useQuery({
+    queryKey: ['catalog-categories', token],
+    enabled: Boolean(token),
+    queryFn: async () => {
+      const data = await apiRequest<{ categories: CategoryDto[] }>('/catalog/categories', {
+        token,
+      });
+      return data.categories;
+    },
+  });
+
+  const categoryOptions = React.useMemo(() => {
+    if (categoriesQuery.data && categoriesQuery.data.length > 0) {
+      return categoriesQuery.data.map((c) => ({ value: c.id, label: c.nameAr }));
+    }
+    return SEEDED_CATEGORY_CHOICES;
+  }, [categoriesQuery.data]);
 
   const [internalCode, setInternalCode] = React.useState('');
   const [nameAr, setNameAr] = React.useState('');
   const [productType, setProductType] = React.useState<ProductType>('SPARE_PART');
-  const [categoryId, setCategoryId] = React.useState('CAT_SPARES_MECH');
+  const [categoryId, setCategoryId] = React.useState('');
   const [unit, setUnit] = React.useState<MeasurementUnit>('PIECE');
+
+  React.useEffect(() => {
+    if (!categoryId && categoryOptions.length > 0) {
+      setCategoryId(categoryOptions[0]!.value);
+    }
+  }, [categoryId, categoryOptions]);
   const [openingQty, setOpeningQty] = React.useState('0');
   const [purchaseCost, setPurchaseCost] = React.useState('');
   const [retailPrice, setRetailPrice] = React.useState('');
@@ -53,6 +82,33 @@ export function ProductFormScreen({ onSaved }: { onSaved?: () => void }): React.
   const [errorAr, setErrorAr] = React.useState<string | null>(null);
 
   const isService = productType === 'SERVICE';
+
+  const createMutation = useMutation({
+    mutationFn: (payload: Record<string, unknown>) =>
+      apiRequest<{ product: ProductDto }>('/catalog/products', {
+        method: 'POST',
+        token,
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: (data) => {
+      void queryClient.invalidateQueries({ queryKey: ['catalog-products'] });
+      void queryClient.invalidateQueries({ queryKey: ['inventory-balances'] });
+      pushToast({
+        title: `تم حفظ المنتج: ${data.product.nameAr}`,
+        description: 'تم تسجيل المنتج وحركة الرصيد الافتتاحي في قاعدة البيانات بنجاح.',
+        variant: 'success',
+      });
+      onSaved?.();
+    },
+    onError: (err: Error) => {
+      setErrorAr(err.message);
+      pushToast({
+        title: 'تعذر حفظ المنتج',
+        description: err.message,
+        variant: 'danger',
+      });
+    },
+  });
 
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault();
@@ -79,13 +135,15 @@ export function ProductFormScreen({ onSaved }: { onSaved?: () => void }): React.
     }
 
     setErrorAr(null);
-    pushToast({
-      title: 'بيانات المنتج سليمة وجاهزة للحفظ',
-      description:
-        'سيتم الحفظ الفعلي مع حركة رصيد افتتاحي فور توصيل قاعدة بيانات PostgreSQL المحلية.',
-      variant: 'success',
-    });
-    onSaved?.();
+    if (!token) {
+      pushToast({
+        title: 'يتطلب تسجيل الدخول بحساب صاحب المحل',
+        description: 'سجّل الدخول بالرقم السري (PIN) لحفظ المنتج في PostgreSQL.',
+        variant: 'warning',
+      });
+      return;
+    }
+    createMutation.mutate(parsed.data as unknown as Record<string, unknown>);
   };
 
   return (
@@ -142,7 +200,7 @@ export function ProductFormScreen({ onSaved }: { onSaved?: () => void }): React.
                 id="pf-cat"
                 value={categoryId}
                 onChange={(e) => setCategoryId(e.target.value)}
-                options={SEEDED_CATEGORY_CHOICES}
+                options={categoryOptions}
               />
             </FormField>
 
@@ -275,9 +333,9 @@ export function ProductFormScreen({ onSaved }: { onSaved?: () => void }): React.
           ) : null}
 
           <div className="flex justify-end gap-3 pt-2">
-            <Button type="submit" size="xl">
+            <Button type="submit" size="xl" disabled={createMutation.isPending}>
               <PackagePlus className="h-5 w-5" />
-              <span>حفظ المنتج</span>
+              <span>{createMutation.isPending ? 'جارٍ الحفظ...' : 'حفظ المنتج'}</span>
             </Button>
           </div>
         </form>

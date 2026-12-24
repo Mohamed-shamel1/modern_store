@@ -6,6 +6,7 @@ import {
   Database,
   HardDrive,
   Lock,
+  LogOut,
   Menu,
   Moon,
   PanelRightClose,
@@ -37,6 +38,7 @@ import { EmployeesScreen } from '@/features/employees/employees-screen';
 import {
   InventoryBalancesScreen,
   InventoryMovementsScreen,
+  PurchasesHistoryScreen,
   PurchasesScreen,
   SuppliersScreen,
 } from '@/features/inventory/inventory-screens';
@@ -47,7 +49,13 @@ import {
 import { ReportsScreen, StocktakingScreen } from '@/features/reports/reports-screens';
 import { ReturnsScreen } from '@/features/returns/returns-screen';
 import { SettingsScreen } from '@/features/settings/settings-screen';
-import { CustomersScreen, PosScreen, SalesInvoicesScreen } from '@/features/sales/sales-screens';
+import {
+  CreditInvoicesScreen,
+  CustomersScreen,
+  DailySalesScreen,
+  PosScreen,
+  SalesInvoicesScreen,
+} from '@/features/sales/sales-screens';
 import { ExpensesScreen, TreasuryScreen } from '@/features/treasury/treasury-screens';
 import { useAuthStore } from '@/stores/auth.store';
 import { useUiShellStore } from '@/stores/ui-shell.store';
@@ -79,8 +87,16 @@ export function App(): React.JSX.Element {
     toggleSidebarCompact,
     toggleTheme,
   } = useUiShellStore();
-  const { token, user, isLockScreenOpen, setSession, updateUser, openLockScreen, closeLockScreen } =
-    useAuthStore();
+  const {
+    token,
+    user,
+    isLockScreenOpen,
+    setSession,
+    updateUser,
+    openLockScreen,
+    closeLockScreen,
+    clearSession,
+  } = useAuthStore();
   const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false);
 
   const effectiveRole = user ? user.role : previewRole;
@@ -100,6 +116,30 @@ export function App(): React.JSX.Element {
   const healthQuery = useQuery({
     queryKey: ['system-health'],
     queryFn: fetchLocalSystemHealth,
+  });
+
+  const dashboardSummaryQuery = useQuery({
+    queryKey: ['dashboard-summary', token],
+    enabled: Boolean(token),
+    queryFn: async () => {
+      const apiUrl =
+        import.meta.env.VITE_LOCAL_API_URL ||
+        `http://${APP_METADATA.defaultApiHost}:${APP_METADATA.defaultApiPort}${APP_METADATA.apiBasePath}`;
+      const res = await fetch(`${apiUrl}/settings/dashboard-summary`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) throw new Error(`HTTP_${res.status}`);
+      return (await res.json()) as {
+        summary: {
+          todayInvoiceCount: number;
+          todaySalesTotal: number;
+          todayCollectedTotal: number;
+          customerReceivablesTotal: number;
+          openMaintenanceCount: number;
+        };
+      };
+    },
+    refetchInterval: 30_000,
   });
 
   if (token && user?.mustChangePin) {
@@ -394,6 +434,21 @@ export function App(): React.JSX.Element {
               </button>
             </div>
 
+            {user ? (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  clearSession();
+                  setPreviewRole('STAFF');
+                }}
+                className="h-10 px-2.5 sm:px-4"
+              >
+                <LogOut className="h-4 w-4" />
+                <span className="hidden md:inline">تسجيل الخروج</span>
+              </Button>
+            ) : null}
+
             <Button
               variant="outline"
               size="sm"
@@ -441,6 +496,10 @@ export function App(): React.JSX.Element {
             <CategoriesScreen />
           ) : activeNav.key === 'pos' && resolvedTabKey === 'pos-new' ? (
             <PosScreen />
+          ) : activeNav.key === 'pos' && resolvedTabKey === 'daily-sales' ? (
+            <DailySalesScreen />
+          ) : activeNav.key === 'pos' && resolvedTabKey === 'credit' ? (
+            <CreditInvoicesScreen />
           ) : activeNav.key === 'pos' && resolvedTabKey === 'returns' ? (
             <ReturnsScreen />
           ) : activeNav.key === 'pos' && resolvedTabKey === 'invoices' ? (
@@ -471,12 +530,58 @@ export function App(): React.JSX.Element {
             <AssemblyOrdersScreen />
           ) : activeNav.key === 'purchases' && resolvedTabKey === 'suppliers' ? (
             <SuppliersScreen />
-          ) : activeNav.key === 'purchases' ? (
+          ) : activeNav.key === 'purchases' && resolvedTabKey === 'purchase-new' ? (
             <PurchasesScreen />
+          ) : activeNav.key === 'purchases' ? (
+            <PurchasesHistoryScreen />
           ) : activeNav.key === 'parties' && resolvedTabKey === 'employees' ? (
             <EmployeesScreen />
           ) : activeNav.key === 'dashboard' ? (
-            <Card>
+            <div className="space-y-6">
+              {dashboardSummaryQuery.data?.summary ? (
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                  <Card>
+                    <CardHeader className="pb-2">
+                      <CardDescription>مبيعات وصيانة اليوم</CardDescription>
+                      <CardTitle className="text-2xl tabular-nums">
+                        {dashboardSummaryQuery.data.summary.todaySalesTotal.toLocaleString('ar-EG')} ج.م
+                      </CardTitle>
+                    </CardHeader>
+                    <CardContent className="text-xs text-muted-foreground">
+                      عدد الفواتير اليوم: {dashboardSummaryQuery.data.summary.todayInvoiceCount}
+                    </CardContent>
+                  </Card>
+                  <Card>
+                    <CardHeader className="pb-2">
+                      <CardDescription>المحصل اليوم</CardDescription>
+                      <CardTitle className="text-2xl tabular-nums text-emerald-500">
+                        {dashboardSummaryQuery.data.summary.todayCollectedTotal.toLocaleString('ar-EG')} ج.م
+                      </CardTitle>
+                    </CardHeader>
+                  </Card>
+                  <Card
+                    className="cursor-pointer transition-colors hover:border-amber-500/60"
+                    onClick={() => setActiveSection('pos', 'credit')}
+                  >
+                    <CardHeader className="pb-2">
+                      <CardDescription>فلوس عند العملاء (آجل) — اضغط للعرض</CardDescription>
+                      <CardTitle className="text-2xl tabular-nums text-amber-500">
+                        {dashboardSummaryQuery.data.summary.customerReceivablesTotal.toLocaleString('ar-EG')} ج.م
+                      </CardTitle>
+                    </CardHeader>
+                  </Card>
+                  <Card>
+                    <CardHeader className="pb-2">
+                      <CardDescription>أجهزة مفتوحة بالصيانة</CardDescription>
+                      <CardTitle className="text-2xl tabular-nums">
+                        {dashboardSummaryQuery.data.summary.openMaintenanceCount}
+                      </CardTitle>
+                    </CardHeader>
+                  </Card>
+                </div>
+              ) : null}
+
+              <Card>
               <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-4">
                 <div>
                   <CardTitle className="flex items-center gap-2.5">
@@ -540,6 +645,7 @@ export function App(): React.JSX.Element {
                 </div>
               </CardContent>
             </Card>
+            </div>
           ) : (
             <EmptyState
               icon={activeNav.icon}

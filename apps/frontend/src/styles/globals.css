@@ -91,3 +91,45 @@
     padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
   }
 }
+
+/* Thermal 80mm & A4 Report Print Isolation — hides sidebar, header, and page chrome */
+@media print {
+  body * {
+    visibility: hidden !important;
+  }
+
+  .thermal-print-target,
+  .thermal-print-target *,
+  .a4-print-target,
+  .a4-print-target * {
+    visibility: visible !important;
+  }
+
+  .thermal-print-target {
+    position: fixed !important;
+    top: 0 !important;
+    right: 0 !important;
+    left: 0 !important;
+    margin: 0 auto !important;
+    width: 76mm !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    box-shadow: none !important;
+    border: none !important;
+  }
+
+  .a4-print-target {
+    position: fixed !important;
+    top: 0 !important;
+    right: 0 !important;
+    left: 0 !important;
+    margin: 0 !important;
+    width: 100% !important;
+    max-width: none !important;
+    padding: 12mm !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    box-shadow: none !important;
+    border: none !important;
+  }
+}

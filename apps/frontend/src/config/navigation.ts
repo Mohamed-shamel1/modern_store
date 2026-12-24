@@ -57,6 +57,8 @@ export const NAVIGATION_SECTIONS: NavigationSectionConfig[] = [
     icon: ShoppingCart,
     tabs: [
       { key: 'pos-new', labelAr: 'بيع جديد', route: '/pos' },
+      { key: 'daily-sales', labelAr: 'مبيعات اليوم', route: '/sales/daily' },
+      { key: 'credit', labelAr: 'الآجل', route: '/sales/credit' },
       { key: 'invoices', labelAr: 'فواتير المبيعات', route: '/sales/invoices' },
       { key: 'returns', labelAr: 'مرتجعات المبيعات', route: '/sales/returns' },
     ],

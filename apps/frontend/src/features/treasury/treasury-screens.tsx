@@ -1,51 +1,280 @@
 import * as React from 'react';
-import { Banknote, Wallet } from 'lucide-react';
-import { EmptyState } from '@/components/shared/states';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Receipt, Wallet } from 'lucide-react';
+import { FormField } from '@/components/shared/form-field';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Select } from '@/components/ui/select';
+import { apiRequest } from '@/lib/api-client';
+import { formatCurrencyEgp } from '@/lib/utils';
+import { useAuthStore } from '@/stores/auth.store';
+import { useToastStore } from '@/stores/toast.store';
+
+interface TreasuryResponse {
+  balances: { CASH_MAIN: number; VODAFONE_CASH: number; INSTAPAY: number };
+  activeShift: {
+    id: string;
+    status: 'OPEN' | 'CLOSED';
+    openingCash: number;
+    expectedCash: number;
+  } | null;
+}
 
 export function TreasuryScreen(): React.JSX.Element {
+  const token = useAuthStore((state) => state.token);
+  const pushToast = useToastStore((state) => state.pushToast);
+  const queryClient = useQueryClient();
+  const [openingCash, setOpeningCash] = React.useState('0');
+  const [countedCash, setCountedCash] = React.useState('0');
+  const [varianceReason, setVarianceReason] = React.useState('');
+
+  const treasuryQuery = useQuery({
+    queryKey: ['treasury-balances', token],
+    enabled: Boolean(token),
+    queryFn: () => apiRequest<TreasuryResponse>('/treasury/balances', { token }),
+  });
+
+  const openShiftMutation = useMutation({
+    mutationFn: () =>
+      apiRequest('/treasury/shifts/open', {
+        method: 'POST',
+        token,
+        body: JSON.stringify({ openingCash: Number(openingCash) || 0 }),
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['treasury-balances'] });
+      pushToast({ title: 'تم فتح وردية الكاشير بنجاح', variant: 'success' });
+    },
+    onError: (err: Error) => {
+      pushToast({ title: 'تعذر فتح الوردية', description: err.message, variant: 'danger' });
+    },
+  });
+
+  const closeShiftMutation = useMutation({
+    mutationFn: () =>
+      apiRequest('/treasury/shifts/close', {
+        method: 'POST',
+        token,
+        body: JSON.stringify({
+          countedCash: Number(countedCash) || 0,
+          varianceReason: varianceReason || null,
+        }),
+      }),
+    onSuccess: () => {
+      setVarianceReason('');
+      void queryClient.invalidateQueries({ queryKey: ['treasury-balances'] });
+      pushToast({ title: 'تم إغلاق الوردية وتسجيل الجرد بنجاح', variant: 'success' });
+    },
+    onError: (err: Error) => {
+      pushToast({ title: 'تعذر إغلاق الوردية', description: err.message, variant: 'danger' });
+    },
+  });
+
+  const balances = treasuryQuery.data?.balances ?? {
+    CASH_MAIN: 0,
+    VODAFONE_CASH: 0,
+    INSTAPAY: 0,
+  };
+  const activeShift = treasuryQuery.data?.activeShift ?? null;
+
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2.5">
-          <Wallet className="h-6 w-6 text-primary" />
-          <span>الخزينة والورديات</span>
-        </CardTitle>
-        <CardDescription>
-          فصل كامل بين درج النقدية الفعلي والمحافظ الإلكترونية (فودافون كاش وإنستا باي) مع تسجيل سبب
-          أي عجز أو زيادة عند إقفال الوردية (FR-FIN-02).
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <EmptyState
-          icon={Wallet}
-          title="لا توجد وردية مفتوحة حالياً"
-          description="افتح وردية اليوم وحدد رصيد درج النقدية الافتتاحي لبدء مطابقة التحصيل والمصروفات."
-        />
-      </CardContent>
-    </Card>
+    <div className="space-y-6">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        <Card>
+          <CardHeader className="pb-2">
+            <CardDescription>درج النقدية الرئيسي</CardDescription>
+            <CardTitle className="text-2xl tabular-nums">
+              {formatCurrencyEgp(balances.CASH_MAIN)}
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <Badge variant={activeShift ? 'success' : 'neutral'}>
+              {activeShift ? 'وردية مفتوحة' : 'لا توجد وردية مفتوحة'}
+            </Badge>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader className="pb-2">
+            <CardDescription>فودافون كاش (منفصل عن الدرج)</CardDescription>
+            <CardTitle className="text-2xl tabular-nums">
+              {formatCurrencyEgp(balances.VODAFONE_CASH)}
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <Badge variant="info">محفظة إلكترونية</Badge>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader className="pb-2">
+            <CardDescription>إنستا باي (منفصل عن الدرج)</CardDescription>
+            <CardTitle className="text-2xl tabular-nums">
+              {formatCurrencyEgp(balances.INSTAPAY)}
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <Badge variant="info">تحويل بنكي</Badge>
+          </CardContent>
+        </Card>
+      </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2.5">
+            <Wallet className="h-6 w-6 text-primary" />
+            <span>إدارة وردية درج النقدية (OWNER فقط)</span>
+          </CardTitle>
+          <CardDescription>
+            التحصيلات الإلكترونية (فودافون كاش وإنستا باي) لا تدخل أبداً في جرد الدرج النقدي.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {!activeShift ? (
+            <div className="flex flex-wrap items-end gap-4">
+              <FormField id="open-cash" label="رصيد بداية الوردية (ج.م)">
+                <Input
+                  id="open-cash"
+                  type="number"
+                  min={0}
+                  value={openingCash}
+                  onChange={(e) => setOpeningCash(e.target.value)}
+                />
+              </FormField>
+              <Button
+                size="lg"
+                disabled={!token || openShiftMutation.isPending}
+                onClick={() => openShiftMutation.mutate()}
+              >
+                فتح وردية جديدة
+              </Button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+              <div className="rounded-lg border border-border bg-background p-4">
+                <div className="text-sm text-muted-foreground">المتوقع في الدرج</div>
+                <div className="mt-1 text-xl font-extrabold tabular-nums">
+                  {formatCurrencyEgp(activeShift.expectedCash)}
+                </div>
+              </div>
+              <FormField id="counted-cash" label="الفعلي بعد الجرد (ج.م)" required>
+                <Input
+                  id="counted-cash"
+                  type="number"
+                  min={0}
+                  value={countedCash}
+                  onChange={(e) => setCountedCash(e.target.value)}
+                />
+              </FormField>
+              <FormField id="var-reason" label="سبب العجز / الزيادة (عند وجود فرق)">
+                <Input
+                  id="var-reason"
+                  value={varianceReason}
+                  onChange={(e) => setVarianceReason(e.target.value)}
+                  placeholder="مطلوب إذا اختلف الفعلي عن المتوقع"
+                />
+              </FormField>
+              <div className="md:col-span-3 flex justify-end">
+                <Button
+                  size="lg"
+                  disabled={!token || closeShiftMutation.isPending}
+                  onClick={() => closeShiftMutation.mutate()}
+                >
+                  إغلاق الوردية واعتماد الجرد
+                </Button>
+              </div>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    </div>
   );
 }
 
 export function ExpensesScreen(): React.JSX.Element {
+  const token = useAuthStore((state) => state.token);
+  const pushToast = useToastStore((state) => state.pushToast);
+  const queryClient = useQueryClient();
+
+  const [accountCode, setAccountCode] = React.useState('CASH_MAIN');
+  const [amount, setAmount] = React.useState('');
+  const [descriptionAr, setDescriptionAr] = React.useState('');
+
+  const expenseMutation = useMutation({
+    mutationFn: () =>
+      apiRequest('/treasury/expenses', {
+        method: 'POST',
+        token,
+        body: JSON.stringify({
+          accountCode,
+          amount: Number(amount),
+          descriptionAr,
+        }),
+      }),
+    onSuccess: () => {
+      setAmount('');
+      setDescriptionAr('');
+      void queryClient.invalidateQueries({ queryKey: ['treasury-balances'] });
+      pushToast({ title: 'تم تسجيل المصروف بنجاح', variant: 'success' });
+    },
+    onError: (err: Error) => {
+      pushToast({ title: 'تعذر تسجيل المصروف', description: err.message, variant: 'danger' });
+    },
+  });
+
   return (
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2.5">
-          <Banknote className="h-6 w-6 text-primary" />
-          <span>المصروفات التشغيلية</span>
+          <Receipt className="h-6 w-6 text-primary" />
+          <span>المصروفات اليومية (منفصلة عن مشتريات البضاعة)</span>
         </CardTitle>
         <CardDescription>
-          مصروفات المحل والورشة (كهرباء، إيجار، نقل، مستهلكات) منفصلة عن فواتير شراء البضاعة حتى لا
-          يتكرر حساب التكلفة في الأرباح (FR-REP-03).
+          إيجار، كهرباء، مواصلات، نثريات — تُخصم من صافي الربح التشغيلي بدون ازدواج حساب المشتريات
+          (FR-REP-03).
         </CardDescription>
       </CardHeader>
-      <CardContent>
-        <EmptyState
-          icon={Banknote}
-          title="لا توجد مصروفات مسجلة بعد"
-          description="سجّل مصروفات التشغيل اليومية مع تحديد الحساب المدفوع منه."
-        />
+      <CardContent className="space-y-4">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          <FormField id="exp-acc" label="الحساب">
+            <Select
+              id="exp-acc"
+              value={accountCode}
+              onChange={(e) => setAccountCode(e.target.value)}
+              options={[
+                { value: 'CASH_MAIN', label: 'درج النقدية الرئيسي' },
+                { value: 'VODAFONE_CASH', label: 'فودافون كاش' },
+                { value: 'INSTAPAY', label: 'إنستا باي' },
+              ]}
+            />
+          </FormField>
+          <FormField id="exp-amt" label="المبلغ (ج.م)" required>
+            <Input
+              id="exp-amt"
+              type="number"
+              min={0}
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+            />
+          </FormField>
+          <FormField id="exp-desc" label="البيان" required>
+            <Input
+              id="exp-desc"
+              value={descriptionAr}
+              onChange={(e) => setDescriptionAr(e.target.value)}
+              placeholder="مثال: فاتورة كهرباء الورشة"
+            />
+          </FormField>
+        </div>
+        <div className="flex justify-end">
+          <Button
+            size="lg"
+            disabled={!token || !amount || !descriptionAr || expenseMutation.isPending}
+            onClick={() => expenseMutation.mutate()}
+          >
+            تسجيل المصروف
+          </Button>
+        </div>
       </CardContent>
     </Card>
   );

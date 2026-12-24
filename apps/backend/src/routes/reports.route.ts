@@ -2,7 +2,8 @@ import ExcelJS from 'exceljs';
 import { Router } from 'express';
 import { z } from 'zod';
 import { createAuthMiddleware } from '../middleware/auth.middleware.js';
-import type { SessionStore } from '../services/identity.repository.js';
+import { getPrismaClient } from '../services/database.service.js';
+import { DatabaseUnavailableError, type SessionStore } from '../services/identity.repository.js';
 import { roundMoney, roundQty } from '../utils/inventory-math.js';
 
 /**
@@ -98,6 +99,87 @@ export function createReportsRouter(sessions: SessionStore): Router {
       varianceQty,
       reasonAr: parsed.data.reasonAr,
     });
+  });
+
+  router.get('/live-profit', async (req, res) => {
+    const prisma = getPrismaClient();
+    if (!prisma) {
+      res.status(503).json({
+        code: 'DATABASE_UNAVAILABLE',
+        messageAr: 'قاعدة البيانات المحلية غير متصلة حالياً',
+      });
+      return;
+    }
+    const fromParam = typeof req.query.from === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.from)
+      ? req.query.from
+      : null;
+    const toParam = typeof req.query.to === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.to)
+      ? req.query.to
+      : null;
+
+    const dateFilter =
+      fromParam || toParam
+        ? {
+            gte: fromParam ? new Date(`${fromParam}T00:00:00.000+02:00`) : undefined,
+            lte: toParam ? new Date(`${toParam}T23:59:59.999+02:00`) : undefined,
+          }
+        : undefined;
+
+    try {
+      const [invoices, expenses] = await Promise.all([
+        prisma.salesInvoice.findMany({
+          where: {
+            status: 'CONFIRMED',
+            ...(dateFilter ? { createdAt: dateFilter } : {}),
+          },
+          include: {
+            lines: { select: { qty: true, frozenUnitCost: true, returnedQty: true } },
+          },
+        }),
+        prisma.expense.aggregate({
+          where: dateFilter ? { expenseDate: dateFilter } : {},
+          _sum: { amount: true },
+        }),
+      ]);
+
+      const netBaseRevenue = roundMoney(
+        invoices.reduce(
+          (sum, inv) =>
+            sum + (Number(inv.baseSubtotal) - Number(inv.discountAmount)),
+          0,
+        ),
+      );
+      const cogsFrozenIssueCost = roundMoney(
+        invoices.reduce(
+          (sum, inv) =>
+            sum +
+            inv.lines.reduce((lineSum, l) => {
+              const netQty = Math.max(0, Number(l.qty) - Number(l.returnedQty));
+              return lineSum + netQty * Number(l.frozenUnitCost);
+            }, 0),
+          0,
+        ),
+      );
+      const operatingExpenses = roundMoney(Number(expenses._sum.amount ?? 0));
+
+      res.status(200).json({
+        invoiceCount: invoices.length,
+        report: calculateOperationalProfit({
+          netBaseRevenue,
+          cogsFrozenIssueCost,
+          operatingExpenses,
+        }),
+      });
+    } catch (error) {
+      if (error instanceof DatabaseUnavailableError) {
+        res.status(503).json({
+          code: 'DATABASE_UNAVAILABLE',
+          messageAr: 'قاعدة البيانات المحلية غير متصلة حالياً',
+        });
+        return;
+      }
+      res.status(500).json({ code: 'INTERNAL_ERROR', messageAr: 'تعذر احتساب تقرير الأرباح' });
+    }
   });
 
   router.post('/operational-profit', (req, res) => {

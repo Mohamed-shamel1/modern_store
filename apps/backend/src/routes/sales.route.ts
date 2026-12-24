@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { type AuthenticatedRequest, createAuthMiddleware } from '../middleware/auth.middleware.js';
-import type { SessionStore } from '../services/identity.repository.js';
+import { DatabaseUnavailableError, type SessionStore } from '../services/identity.repository.js';
 import { roundMoney } from '../utils/inventory-math.js';
 import {
   buildCustomerReceiptText,
@@ -12,6 +12,7 @@ import {
 export interface StoredSaleInvoice {
   id: string;
   code: string;
+  sourceType?: 'POS_SALE' | 'MAINTENANCE';
   status: 'DRAFT' | 'CONFIRMED';
   customerName: string;
   customerPhone: string | null;
@@ -46,17 +47,28 @@ const createSaleSchema = z.object({
 });
 
 export interface SalesServicePort {
-  listInvoices(): StoredSaleInvoice[];
-  getById(id: string): StoredSaleInvoice | null;
-  createInvoice(input: z.infer<typeof createSaleSchema>): {
-    invoice: StoredSaleInvoice;
-    replayed: boolean;
-    error?: { status: number; code: string; messageAr: string };
-  };
-  deleteDraft(id: string): {
-    ok: boolean;
-    error?: { status: number; code: string; messageAr: string };
-  };
+  listInvoices(): StoredSaleInvoice[] | Promise<StoredSaleInvoice[]>;
+  getById(id: string): StoredSaleInvoice | null | Promise<StoredSaleInvoice | null>;
+  createInvoice(input: z.infer<typeof createSaleSchema>):
+    | {
+        invoice: StoredSaleInvoice;
+        replayed: boolean;
+        error?: { status: number; code: string; messageAr: string };
+      }
+    | Promise<{
+        invoice: StoredSaleInvoice;
+        replayed: boolean;
+        error?: { status: number; code: string; messageAr: string };
+      }>;
+  deleteDraft(id: string):
+    | {
+        ok: boolean;
+        error?: { status: number; code: string; messageAr: string };
+      }
+    | Promise<{
+        ok: boolean;
+        error?: { status: number; code: string; messageAr: string };
+      }>;
 }
 
 export function createMemorySalesStore(): SalesServicePort {
@@ -171,14 +183,115 @@ export function createSalesRouter(service: SalesServicePort, sessions: SessionSt
   const { requireAuth } = createAuthMiddleware(sessions);
   router.use(requireAuth());
 
-  router.get('/invoices', (req: AuthenticatedRequest, res) => {
-    const role = req.authUser!.role;
-    res
-      .status(200)
-      .json({ invoices: service.listInvoices().map((i) => redactInvoiceForRole(i, role)) });
+  router.get('/customers', async (_req, res) => {
+    try {
+      const maybeRepo = service as SalesServicePort & { listCustomers?: () => Promise<unknown[]> };
+      const customers = maybeRepo.listCustomers ? await maybeRepo.listCustomers() : [];
+      res.status(200).json({ customers });
+    } catch (error) {
+      if (error instanceof DatabaseUnavailableError) {
+        res.status(503).json({
+          code: 'DATABASE_UNAVAILABLE',
+          messageAr: 'قاعدة البيانات المحلية غير متصلة حالياً',
+        });
+        return;
+      }
+      res.status(500).json({ code: 'INTERNAL_ERROR', messageAr: 'تعذر تحميل قائمة العملاء' });
+    }
   });
 
-  router.post('/invoices', (req: AuthenticatedRequest, res) => {
+  router.get('/daily-summary', async (req: AuthenticatedRequest, res) => {
+    const dateParam = typeof req.query.date === 'string' ? req.query.date : undefined;
+    try {
+      const maybeRepo = service as SalesServicePort & {
+        getDailySummary?: (date?: string) => Promise<{
+          date: string;
+          totals: {
+            invoiceCount: number;
+            salesCount: number;
+            maintenanceCount: number;
+            totalAmount: number;
+            paidAmount: number;
+            remainingAmount: number;
+          };
+          invoices: StoredSaleInvoice[];
+        }>;
+      };
+      if (!maybeRepo.getDailySummary) {
+        res.status(200).json({
+          date: dateParam ?? new Date().toISOString().slice(0, 10),
+          totals: {
+            invoiceCount: 0,
+            salesCount: 0,
+            maintenanceCount: 0,
+            totalAmount: 0,
+            paidAmount: 0,
+            remainingAmount: 0,
+          },
+          invoices: [],
+        });
+        return;
+      }
+      const summary = await maybeRepo.getDailySummary(dateParam);
+      const role = req.authUser!.role;
+      res.status(200).json({
+        date: summary.date,
+        totals: summary.totals,
+        invoices: summary.invoices.map((i) => redactInvoiceForRole(i, role)),
+      });
+    } catch (error) {
+      if (error instanceof DatabaseUnavailableError) {
+        res.status(503).json({
+          code: 'DATABASE_UNAVAILABLE',
+          messageAr: 'قاعدة البيانات المحلية غير متصلة حالياً',
+        });
+        return;
+      }
+      res.status(500).json({ code: 'INTERNAL_ERROR', messageAr: 'تعذر تحميل ملخص مبيعات اليوم' });
+    }
+  });
+
+  router.get('/customers/:id/invoices', async (req: AuthenticatedRequest, res) => {
+    const customerId = typeof req.params.id === 'string' ? req.params.id : '';
+    try {
+      const maybeRepo = service as SalesServicePort & {
+        listInvoicesByCustomer?: (id: string) => Promise<StoredSaleInvoice[]>;
+      };
+      const list = maybeRepo.listInvoicesByCustomer
+        ? await maybeRepo.listInvoicesByCustomer(customerId)
+        : [];
+      const role = req.authUser!.role;
+      res.status(200).json({ invoices: list.map((i) => redactInvoiceForRole(i, role)) });
+    } catch (error) {
+      if (error instanceof DatabaseUnavailableError) {
+        res.status(503).json({
+          code: 'DATABASE_UNAVAILABLE',
+          messageAr: 'قاعدة البيانات المحلية غير متصلة حالياً',
+        });
+        return;
+      }
+      res.status(500).json({ code: 'INTERNAL_ERROR', messageAr: 'تعذر تحميل فواتير العميل' });
+    }
+  });
+
+  router.get('/invoices', async (req: AuthenticatedRequest, res) => {
+    try {
+      const role = req.authUser!.role;
+      const list = await service.listInvoices();
+      res.status(200).json({ invoices: list.map((i) => redactInvoiceForRole(i, role)) });
+    } catch (error) {
+      if (error instanceof DatabaseUnavailableError) {
+        res.status(503).json({
+          code: 'DATABASE_UNAVAILABLE',
+          messageAr: 'قاعدة البيانات المحلية غير متصلة حالياً',
+        });
+        return;
+      }
+      res.status(500).json({ code: 'INTERNAL_ERROR', messageAr: 'تعذر تحميل فواتير البيع' });
+    }
+  });
+
+  router.post('/invoices', async (req: AuthenticatedRequest, res) => {
     const parsed = createSaleSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({
@@ -187,32 +300,117 @@ export function createSalesRouter(service: SalesServicePort, sessions: SessionSt
       });
       return;
     }
-    const result = service.createInvoice(parsed.data);
-    if (result.error) {
-      res.status(result.error.status).json({
-        code: result.error.code,
-        messageAr: result.error.messageAr,
+    try {
+      const result = await service.createInvoice(parsed.data);
+      if (result.error) {
+        res.status(result.error.status).json({
+          code: result.error.code,
+          messageAr: result.error.messageAr,
+        });
+        return;
+      }
+      const role = req.authUser!.role;
+      res.status(result.replayed ? 200 : 201).json({
+        replayed: result.replayed,
+        invoice: redactInvoiceForRole(result.invoice, role),
       });
-      return;
+    } catch (error) {
+      if (error instanceof DatabaseUnavailableError) {
+        res.status(503).json({
+          code: 'DATABASE_UNAVAILABLE',
+          messageAr: 'قاعدة البيانات المحلية غير متصلة حالياً',
+        });
+        return;
+      }
+      res.status(500).json({ code: 'INTERNAL_ERROR', messageAr: 'تعذر إنشاء الفاتورة' });
     }
-    const role = req.authUser!.role;
-    res.status(result.replayed ? 200 : 201).json({
-      replayed: result.replayed,
-      invoice: redactInvoiceForRole(result.invoice, role),
-    });
   });
 
-  router.delete('/invoices/:id', (req, res) => {
+  router.post('/invoices/:id/collect', async (req: AuthenticatedRequest, res) => {
     const id = typeof req.params.id === 'string' ? req.params.id : '';
-    const result = service.deleteDraft(id);
-    if (!result.ok && result.error) {
-      res.status(result.error.status).json({
-        code: result.error.code,
-        messageAr: result.error.messageAr,
+    const collectSchema = z.object({
+      amount: z.number().positive('المبلغ يجب أن يكون أكبر من صفر'),
+      accountCode: z.enum(['CASH_MAIN', 'VODAFONE_CASH', 'INSTAPAY']).default('CASH_MAIN'),
+    });
+    const parsed = collectSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        code: 'VALIDATION_ERROR',
+        messageAr: parsed.error.issues[0]?.message ?? 'بيانات التحصيل غير صحيحة',
       });
       return;
     }
-    res.status(200).json({ messageAr: 'تم حذف المسودة بنجاح' });
+    try {
+      const maybeRepo = service as SalesServicePort & {
+        collectInvoicePayment?: (input: {
+          invoiceId: string;
+          amount: number;
+          accountCode: 'CASH_MAIN' | 'VODAFONE_CASH' | 'INSTAPAY';
+          actorId?: string | null;
+        }) => Promise<{
+          invoice?: StoredSaleInvoice;
+          error?: { status: number; code: string; messageAr: string };
+        }>;
+      };
+      if (!maybeRepo.collectInvoicePayment) {
+        res.status(501).json({
+          code: 'NOT_IMPLEMENTED',
+          messageAr: 'تحصيل الدفعات يتطلب الاتصال بقاعدة البيانات المحلية',
+        });
+        return;
+      }
+      const result = await maybeRepo.collectInvoicePayment({
+        invoiceId: id,
+        amount: parsed.data.amount,
+        accountCode: parsed.data.accountCode,
+        actorId: req.authUser!.userId,
+      });
+      if (result.error) {
+        res.status(result.error.status).json({
+          code: result.error.code,
+          messageAr: result.error.messageAr,
+        });
+        return;
+      }
+      const role = req.authUser!.role;
+      res.status(200).json({
+        messageAr: 'تم تحصيل الدفعة وتسجيلها في الخزينة والوردية بنجاح',
+        invoice: redactInvoiceForRole(result.invoice!, role),
+      });
+    } catch (error) {
+      if (error instanceof DatabaseUnavailableError) {
+        res.status(503).json({
+          code: 'DATABASE_UNAVAILABLE',
+          messageAr: 'قاعدة البيانات المحلية غير متصلة حالياً',
+        });
+        return;
+      }
+      res.status(500).json({ code: 'INTERNAL_ERROR', messageAr: 'تعذر تحصيل الدفعة' });
+    }
+  });
+
+  router.delete('/invoices/:id', async (req, res) => {
+    const id = typeof req.params.id === 'string' ? req.params.id : '';
+    try {
+      const result = await service.deleteDraft(id);
+      if (!result.ok && result.error) {
+        res.status(result.error.status).json({
+          code: result.error.code,
+          messageAr: result.error.messageAr,
+        });
+        return;
+      }
+      res.status(200).json({ messageAr: 'تم حذف المسودة بنجاح' });
+    } catch (error) {
+      if (error instanceof DatabaseUnavailableError) {
+        res.status(503).json({
+          code: 'DATABASE_UNAVAILABLE',
+          messageAr: 'قاعدة البيانات المحلية غير متصلة حالياً',
+        });
+        return;
+      }
+      res.status(500).json({ code: 'INTERNAL_ERROR', messageAr: 'تعذر حذف المسودة' });
+    }
   });
 
   return router;

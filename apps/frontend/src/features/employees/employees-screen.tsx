@@ -1,12 +1,14 @@
 import * as React from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { KeyRound, UserPlus, Users } from 'lucide-react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { KeyRound, UserPlus, Users, X } from 'lucide-react';
 import type { EmployeeDto } from '@modern-store/shared-types';
 import { DataTable, type DataTableColumn } from '@/components/shared/data-table';
+import { FormField } from '@/components/shared/form-field';
 import { EmptyState, ErrorState, LoadingState } from '@/components/shared/states';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
 import { apiRequest } from '@/lib/api-client';
 import { useAuthStore } from '@/stores/auth.store';
 import { useToastStore } from '@/stores/toast.store';
@@ -19,6 +21,13 @@ export function EmployeesScreen(): React.JSX.Element {
   const token = useAuthStore((state) => state.token);
   const openLockScreen = useAuthStore((state) => state.openLockScreen);
   const pushToast = useToastStore((state) => state.pushToast);
+  const queryClient = useQueryClient();
+
+  const [showAddForm, setShowAddForm] = React.useState(false);
+  const [fullName, setFullName] = React.useState('');
+  const [jobTitleAr, setJobTitleAr] = React.useState('');
+  const [phone, setPhone] = React.useState('');
+  const [commissionRatePct, setCommissionRatePct] = React.useState('0');
 
   const employeesQuery = useQuery({
     queryKey: ['employees', token],
@@ -26,6 +35,40 @@ export function EmployeesScreen(): React.JSX.Element {
     queryFn: async () => {
       const data = await apiRequest<{ employees: EmployeeDto[] }>('/employees', { token });
       return data.employees;
+    },
+  });
+
+  const createMutation = useMutation({
+    mutationFn: () =>
+      apiRequest<{ employee: EmployeeDto }>('/employees', {
+        method: 'POST',
+        token,
+        body: JSON.stringify({
+          fullName: fullName.trim(),
+          jobTitleAr: jobTitleAr.trim() || null,
+          phone: phone.trim() || null,
+          commissionRatePct: Number(commissionRatePct) || 0,
+        }),
+      }),
+    onSuccess: (data) => {
+      setFullName('');
+      setJobTitleAr('');
+      setPhone('');
+      setCommissionRatePct('0');
+      setShowAddForm(false);
+      void queryClient.invalidateQueries({ queryKey: ['employees'] });
+      pushToast({
+        title: `تم إضافة الموظف: ${data.employee.fullName}`,
+        description: 'تم الحفظ في قاعدة بيانات PostgreSQL بنجاح.',
+        variant: 'success',
+      });
+    },
+    onError: (err: Error) => {
+      pushToast({
+        title: 'تعذر إضافة الموظف',
+        description: err.message,
+        variant: 'danger',
+      });
     },
   });
 
@@ -98,22 +141,71 @@ export function EmployeesScreen(): React.JSX.Element {
             يمكنك إضافة فني أو بيّاع بالاسم فقط (للفواتير والصيانة) بدون إنشاء رمز دخول له.
           </CardDescription>
         </div>
-        <Button
-          size="lg"
-          onClick={() =>
-            pushToast({
-              title: 'إضافة موظف',
-              description: 'متاح فور تشغيل قاعدة بيانات PostgreSQL المحلية.',
-              variant: 'info',
-            })
-          }
-        >
-          <UserPlus className="h-5 w-5" />
-          <span>إضافة موظف</span>
+        <Button size="lg" onClick={() => setShowAddForm((prev) => !prev)}>
+          {showAddForm ? <X className="h-5 w-5" /> : <UserPlus className="h-5 w-5" />}
+          <span>{showAddForm ? 'إلغاء' : 'إضافة موظف'}</span>
         </Button>
       </CardHeader>
 
-      <CardContent>
+      <CardContent className="space-y-5">
+        {showAddForm ? (
+          <form
+            className="grid grid-cols-1 gap-4 rounded-xl border border-border bg-background p-4 md:grid-cols-2 lg:grid-cols-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              createMutation.mutate();
+            }}
+          >
+            <FormField id="emp-name" label="اسم الموظف" required>
+              <Input
+                id="emp-name"
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                placeholder="مثال: أحمد محمد"
+                required
+              />
+            </FormField>
+            <FormField id="emp-title" label="الوظيفة (اختياري)">
+              <Input
+                id="emp-title"
+                value={jobTitleAr}
+                onChange={(e) => setJobTitleAr(e.target.value)}
+                placeholder="مثال: فني صيانة / بائع"
+              />
+            </FormField>
+            <FormField id="emp-phone" label="رقم التليفون (اختياري)">
+              <Input
+                id="emp-phone"
+                dir="ltr"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="01xxxxxxxxx"
+              />
+            </FormField>
+            <FormField id="emp-comm" label="نسبة العمولة (%)">
+              <Input
+                id="emp-comm"
+                type="number"
+                min={0}
+                max={100}
+                step="0.5"
+                value={commissionRatePct}
+                onChange={(e) => setCommissionRatePct(e.target.value)}
+              />
+            </FormField>
+            <div className="flex justify-end md:col-span-2 lg:col-span-4">
+              <Button
+                type="submit"
+                size="lg"
+                disabled={fullName.trim().length < 2 || createMutation.isPending}
+              >
+                <UserPlus className="h-5 w-5" />
+                <span>{createMutation.isPending ? 'جارٍ الحفظ...' : 'حفظ الموظف'}</span>
+              </Button>
+            </div>
+          </form>
+        ) : null}
+
         {employeesQuery.isLoading ? (
           <LoadingState label="جاري تحميل قائمة الموظفين..." />
         ) : employeesQuery.isError ? (

@@ -1,14 +1,17 @@
 import * as React from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Package, PackagePlus, Search } from 'lucide-react';
 import type { FixedUserRole, ProductDto, ProductType } from '@modern-store/shared-types';
 import { DataTable, type DataTableColumn } from '@/components/shared/data-table';
-import { EmptyState } from '@/components/shared/states';
+import { EmptyState, ErrorState, LoadingState } from '@/components/shared/states';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
+import { apiRequest } from '@/lib/api-client';
 import { formatCurrencyEgp } from '@/lib/utils';
+import { useAuthStore } from '@/stores/auth.store';
 
 const PRODUCT_TYPE_LABELS: Record<ProductType, string> = {
   READY_GOOD: 'جهاز جاهز',
@@ -19,21 +22,33 @@ const PRODUCT_TYPE_LABELS: Record<ProductType, string> = {
 
 /**
  * Screen #07: Products Catalog (Arabic RTL).
+ * Fetches live products from PostgreSQL via /api/v1/catalog/products when authenticated.
  * Strictly hides purchase/inventory cost columns when role === 'STAFF' (OD-03).
  */
 export function ProductsScreen({
   role,
-  products = [],
+  products: providedProducts,
   onAddProduct,
 }: {
   role: FixedUserRole;
   products?: ProductDto[];
   onAddProduct?: () => void;
 }): React.JSX.Element {
+  const token = useAuthStore((state) => state.token);
   const [search, setSearch] = React.useState('');
   const [typeFilter, setTypeFilter] = React.useState<string>('ALL');
 
+  const productsQuery = useQuery({
+    queryKey: ['catalog-products', token],
+    enabled: Boolean(token) && !providedProducts,
+    queryFn: async () => {
+      const data = await apiRequest<{ products: ProductDto[] }>('/catalog/products', { token });
+      return data.products;
+    },
+  });
+
   const filtered = React.useMemo(() => {
+    const products = providedProducts ?? productsQuery.data ?? [];
     const q = search.trim().toLowerCase();
     return products.filter((p) => {
       if (typeFilter !== 'ALL' && p.productType !== typeFilter) return false;
@@ -44,7 +59,7 @@ export function ProductsScreen({
         p.internalCode.toLowerCase().includes(q)
       );
     });
-  }, [products, search, typeFilter]);
+  }, [providedProducts, productsQuery.data, search, typeFilter]);
 
   const columns: DataTableColumn<ProductDto>[] = [
     {
@@ -152,20 +167,30 @@ export function ProductsScreen({
           />
         </div>
 
-        <DataTable
-          columns={columns}
-          data={filtered}
-          rowKey={(row) => row.id}
-          emptySlot={
-            <EmptyState
-              icon={Package}
-              title="لا توجد منتجات مسجلة بعد"
-              description="لا يتم إدخال أي منتجات أو كميات وهمية تلقائياً (ERP-19). أضف منتجاتك الحقيقية يدوياً أو عبر استيراد Excel."
-              actionLabel={role === 'OWNER' && onAddProduct ? 'إضافة أول منتج' : undefined}
-              onAction={role === 'OWNER' ? onAddProduct : undefined}
-            />
-          }
-        />
+        {!providedProducts && productsQuery.isLoading ? (
+          <LoadingState label="جارٍ تحميل المنتجات..." />
+        ) : !providedProducts && productsQuery.isError ? (
+          <ErrorState
+            title="تعذر تحميل المنتجات"
+            message="تأكد من تشغيل PostgreSQL والاتصال بالخادم المحلي."
+            onRetry={() => void productsQuery.refetch()}
+          />
+        ) : (
+          <DataTable
+            columns={columns}
+            data={filtered}
+            rowKey={(row) => row.id}
+            emptySlot={
+              <EmptyState
+                icon={Package}
+                title="لا توجد منتجات مسجلة بعد"
+                description="لا يتم إدخال أي منتجات أو كميات وهمية تلقائياً (ERP-19). أضف منتجاتك الحقيقية يدوياً أو عبر استيراد Excel."
+                actionLabel={role === 'OWNER' && onAddProduct ? 'إضافة أول منتج' : undefined}
+                onAction={role === 'OWNER' ? onAddProduct : undefined}
+              />
+            }
+          />
+        )}
       </CardContent>
     </Card>
   );
