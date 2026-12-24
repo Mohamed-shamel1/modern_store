@@ -86,9 +86,7 @@ describe('Core Arabic RTL Feature Screens (Unit Tests)', () => {
 
     fireEvent.change(screen.getByLabelText(/طريقة الدفع/), { target: { value: 'CREDIT' } });
     expect(screen.getByLabelText(/رقم التليفون \(إجباري للآجل\)/)).toBeDefined();
-    expect(
-      screen.getByText(/بدون أي عمولات موظفين أو تكاليف شراء/),
-    ).toBeDefined();
+    expect(screen.getByText(/بدون أي عمولات موظفين أو تكاليف شراء/)).toBeDefined();
   });
 
   it('MaintenanceIntakeScreen keeps customer phone off the physical device tag preview (FR-MNT-02)', () => {

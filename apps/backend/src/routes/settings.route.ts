@@ -169,7 +169,9 @@ export function createSettingsRouter(
         });
         return;
       }
-      res.status(500).json({ code: 'INTERNAL_ERROR', messageAr: 'تعذر تحميل سجل النسخ الاحتياطية' });
+      res
+        .status(500)
+        .json({ code: 'INTERNAL_ERROR', messageAr: 'تعذر تحميل سجل النسخ الاحتياطية' });
     }
   });
 
@@ -302,9 +304,7 @@ export function createSettingsRouter(
 
     let decryptedSql: Buffer;
     try {
-      const rawEnvelope = JSON.parse(
-        fs.readFileSync(filePath, 'utf8'),
-      ) as EncryptedBackupEnvelope;
+      const rawEnvelope = JSON.parse(fs.readFileSync(filePath, 'utf8')) as EncryptedBackupEnvelope;
       decryptedSql = decryptBackupPayload(rawEnvelope, passphrase);
     } catch {
       res.status(400).json({
@@ -354,7 +354,13 @@ export function createSettingsRouter(
       }
 
       fs.writeFileSync(tempSqlPath, decryptedSql);
-      await execFileAsync(psqlBin, ['--single-transaction', '--dbname', cleanDbUrl, '-f', tempSqlPath]);
+      await execFileAsync(psqlBin, [
+        '--single-transaction',
+        '--dbname',
+        cleanDbUrl,
+        '-f',
+        tempSqlPath,
+      ]);
 
       res.status(200).json({
         messageAr: 'تمت استعادة النسخة الاحتياطية بنجاح (وتم حفظ نسخة أمان تلقائية قبل الاستعادة)',

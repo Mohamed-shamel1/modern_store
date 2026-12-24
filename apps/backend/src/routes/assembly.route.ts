@@ -151,15 +151,14 @@ export function createMemoryAssemblyStore(initialStock: SimpleStockItem[] = []) 
 
 export interface AssemblyServicePort {
   listOrders(): AssemblyOrderRecord[] | Promise<AssemblyOrderRecord[]>;
-  completeAssembly(input: z.infer<typeof completeAssemblySchema>):
+  completeAssembly(
+    input: z.infer<typeof completeAssemblySchema>,
+  ):
     | { order: AssemblyOrderRecord; replayed: boolean }
     | Promise<{ order: AssemblyOrderRecord; replayed: boolean }>;
 }
 
-export function createAssemblyRouter(
-  store: AssemblyServicePort,
-  sessions: SessionStore,
-): Router {
+export function createAssemblyRouter(store: AssemblyServicePort, sessions: SessionStore): Router {
   const router = Router();
   const { requireAuth } = createAuthMiddleware(sessions);
   router.use(requireAuth());

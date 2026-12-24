@@ -121,8 +121,16 @@ export interface TreasuryServicePort {
     descriptionAr: string,
   ):
     | { id: string; accountCode: TreasuryAccountCode; amount: number; descriptionAr: string }
-    | Promise<{ id: string; accountCode: TreasuryAccountCode; amount: number; descriptionAr: string }>;
-  closeShift(countedCash: number, varianceReason?: string | null):
+    | Promise<{
+        id: string;
+        accountCode: TreasuryAccountCode;
+        amount: number;
+        descriptionAr: string;
+      }>;
+  closeShift(
+    countedCash: number,
+    varianceReason?: string | null,
+  ):
     | {
         shift?: TreasuryShiftRecord;
         error?: { status: number; code: string; messageAr: string };
@@ -133,10 +141,7 @@ export interface TreasuryServicePort {
       }>;
 }
 
-export function createTreasuryRouter(
-  store: TreasuryServicePort,
-  sessions: SessionStore,
-): Router {
+export function createTreasuryRouter(store: TreasuryServicePort, sessions: SessionStore): Router {
   const router = Router();
   const { requireAuth, requireRole } = createAuthMiddleware(sessions);
   router.use(requireAuth(), requireRole('OWNER'));

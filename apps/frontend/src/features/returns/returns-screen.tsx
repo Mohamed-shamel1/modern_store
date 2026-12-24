@@ -70,11 +70,37 @@ export function ReturnsScreen(): React.JSX.Element {
   });
 
   const columns: DataTableColumn<ReturnRow>[] = [
-    { key: 'code', header: 'رقم المرتجع', cell: (r) => <span className="font-mono font-bold" dir="ltr">{r.code}</span> },
-    { key: 'inv', header: 'الفاتورة الأصلية', cell: (r) => <span className="font-mono" dir="ltr">{r.invoiceCode}</span> },
+    {
+      key: 'code',
+      header: 'رقم المرتجع',
+      cell: (r) => (
+        <span className="font-mono font-bold" dir="ltr">
+          {r.code}
+        </span>
+      ),
+    },
+    {
+      key: 'inv',
+      header: 'الفاتورة الأصلية',
+      cell: (r) => (
+        <span className="font-mono" dir="ltr">
+          {r.invoiceCode}
+        </span>
+      ),
+    },
     { key: 'cust', header: 'العميل', cell: (r) => r.customerName },
-    { key: 'refund', header: 'المردود للعميل', align: 'left', cell: (r) => formatCurrencyEgp(r.refundCustomerAmt) },
-    { key: 'comm', header: 'عكس العمولة', align: 'left', cell: (r) => <Badge variant="warning">{formatCurrencyEgp(r.reversedCommission)}</Badge> },
+    {
+      key: 'refund',
+      header: 'المردود للعميل',
+      align: 'left',
+      cell: (r) => formatCurrencyEgp(r.refundCustomerAmt),
+    },
+    {
+      key: 'comm',
+      header: 'عكس العمولة',
+      align: 'left',
+      cell: (r) => <Badge variant="warning">{formatCurrencyEgp(r.reversedCommission)}</Badge>,
+    },
   ];
 
   return (
@@ -114,9 +140,7 @@ export function ReturnsScreen(): React.JSX.Element {
               <Select
                 id="ret-cond"
                 value={condition}
-                onChange={(e) =>
-                  setCondition(e.target.value as 'SALEABLE' | 'DAMAGED_QUARANTINE')
-                }
+                onChange={(e) => setCondition(e.target.value as 'SALEABLE' | 'DAMAGED_QUARANTINE')}
                 options={[
                   { value: 'SALEABLE', label: 'صالح للبيع (يعود للمخزون)' },
                   { value: 'DAMAGED_QUARANTINE', label: 'تالف (يُعزل ولا يُباع)' },

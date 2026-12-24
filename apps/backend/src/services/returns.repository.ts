@@ -175,7 +175,9 @@ export class PrismaReturnsRepository {
       await tx.salesInvoiceLine.update({
         where: { id: targetLine.id },
         data: {
-          returnedQty: new Prisma.Decimal(roundQty(alreadyReturnedQty + input.returnQty).toFixed(3)),
+          returnedQty: new Prisma.Decimal(
+            roundQty(alreadyReturnedQty + input.returnQty).toFixed(3),
+          ),
         },
       });
 
@@ -186,7 +188,9 @@ export class PrismaReturnsRepository {
         await tx.salesInvoice.update({
           where: { id: invoice.id },
           data: {
-            remainingAmount: new Prisma.Decimal(roundMoney(currentRemaining - debtReduction).toFixed(2)),
+            remainingAmount: new Prisma.Decimal(
+              roundMoney(currentRemaining - debtReduction).toFixed(2),
+            ),
           },
         });
       }
@@ -288,7 +292,9 @@ export class PrismaReturnsRepository {
       // Reverse proportional commission entitlement on the original invoice entry
       if (reversal.reversedCommissionAmt > 0 && invoice.commissionEntries[0]) {
         const entry = invoice.commissionEntries[0];
-        const nextReversed = roundMoney(toNum(entry.reversedAmount) + reversal.reversedCommissionAmt);
+        const nextReversed = roundMoney(
+          toNum(entry.reversedAmount) + reversal.reversedCommissionAmt,
+        );
         const accrued = toNum(entry.accruedAmount);
         await tx.commissionEntry.update({
           where: { id: entry.id },
@@ -302,8 +308,7 @@ export class PrismaReturnsRepository {
       return {
         replayed: false,
         code,
-        stockDestination:
-          input.condition === 'SALEABLE' ? 'AVAILABLE_STOCK' : 'DAMAGED_QUARANTINE',
+        stockDestination: input.condition === 'SALEABLE' ? 'AVAILABLE_STOCK' : 'DAMAGED_QUARANTINE',
         reversal,
       };
     });

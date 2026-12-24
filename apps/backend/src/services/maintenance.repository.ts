@@ -298,7 +298,14 @@ export class PrismaMaintenanceRepository {
 
   async updateOrderStatus(
     orderId: string,
-    status: 'RECEIVED' | 'INSPECTING' | 'IN_REPAIR' | 'AWAITING_PARTS' | 'COMPLETED' | 'DELIVERED' | 'CANCELLED',
+    status:
+      | 'RECEIVED'
+      | 'INSPECTING'
+      | 'IN_REPAIR'
+      | 'AWAITING_PARTS'
+      | 'COMPLETED'
+      | 'DELIVERED'
+      | 'CANCELLED',
   ): Promise<MaintenanceOrderRecord | null> {
     const client = this.getClient();
     const existing = await client.maintenanceOrder.findUnique({ where: { id: orderId } });

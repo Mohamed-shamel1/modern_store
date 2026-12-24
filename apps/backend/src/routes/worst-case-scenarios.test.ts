@@ -81,8 +81,20 @@ describe('Comprehensive Worst-Case Scenario Suite (All ERP Invariants)', () => {
   it('prevents partial component deduction when an assembly lacks one component (ERP-21)', async () => {
     const { sessions, ownerToken } = createRoleSessions();
     const assemblyStore = createMemoryAssemblyStore([
-      { productId: 'motor-3hp', nameAr: 'موتور 3 حصان', onHandQty: 5, reservedQty: 0, mwaCost: 2000 },
-      { productId: 'tank-200l', nameAr: 'خزان 200 لتر', onHandQty: 0, reservedQty: 0, mwaCost: 3500 },
+      {
+        productId: 'motor-3hp',
+        nameAr: 'موتور 3 حصان',
+        onHandQty: 5,
+        reservedQty: 0,
+        mwaCost: 2000,
+      },
+      {
+        productId: 'tank-200l',
+        nameAr: 'خزان 200 لتر',
+        onHandQty: 0,
+        reservedQty: 0,
+        mwaCost: 3500,
+      },
     ]);
     const app = createApp({ sessions, assemblyStore });
 

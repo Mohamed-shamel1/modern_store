@@ -130,8 +130,21 @@ export function AssemblyOrdersScreen(): React.JSX.Element {
   });
 
   const columns: DataTableColumn<AssemblyOrderRow>[] = [
-    { key: 'code', header: 'رقم الأمر', cell: (r) => <span className="font-mono font-bold" dir="ltr">{r.code}</span> },
-    { key: 'qty', header: 'الكمية المنتجة', align: 'center', cell: (r) => <span className="tabular-nums">{r.outputQty}</span> },
+    {
+      key: 'code',
+      header: 'رقم الأمر',
+      cell: (r) => (
+        <span className="font-mono font-bold" dir="ltr">
+          {r.code}
+        </span>
+      ),
+    },
+    {
+      key: 'qty',
+      header: 'الكمية المنتجة',
+      align: 'center',
+      cell: (r) => <span className="tabular-nums">{r.outputQty}</span>,
+    },
     {
       key: 'comps',
       header: 'المكونات',
@@ -148,7 +161,12 @@ export function AssemblyOrdersScreen(): React.JSX.Element {
           },
         ]
       : []),
-    { key: 'status', header: 'الحالة', align: 'center', cell: () => <Badge variant="success">مكتمل</Badge> },
+    {
+      key: 'status',
+      header: 'الحالة',
+      align: 'center',
+      cell: () => <Badge variant="success">مكتمل</Badge>,
+    },
     {
       key: 'print',
       header: 'الفاتورة / السند',
@@ -176,8 +194,8 @@ export function AssemblyOrdersScreen(): React.JSX.Element {
               <span>أوامر التجميع (ضواغط ومعدات)</span>
             </CardTitle>
             <CardDescription>
-              يمكنك إضافة أكثر من مكوّن لتجميع الجهاز الواحد، ويصدر له سند تجميع جاهز للطباعة
-              مباشرة (ERP-21).
+              يمكنك إضافة أكثر من مكوّن لتجميع الجهاز الواحد، ويصدر له سند تجميع جاهز للطباعة مباشرة
+              (ERP-21).
             </CardDescription>
           </div>
           {token ? (
@@ -263,7 +281,9 @@ export function AssemblyOrdersScreen(): React.JSX.Element {
 
               {componentsCart.length > 0 ? (
                 <div className="space-y-2 rounded-lg border border-border p-3 text-sm">
-                  <div className="font-bold">مكونات التجميع المختارة ({componentsCart.length}):</div>
+                  <div className="font-bold">
+                    مكونات التجميع المختارة ({componentsCart.length}):
+                  </div>
                   {componentsCart.map((c) => (
                     <div key={c.productId} className="flex items-center justify-between gap-2">
                       <span>{c.productNameAr}</span>
@@ -291,13 +311,13 @@ export function AssemblyOrdersScreen(): React.JSX.Element {
                 <Button
                   size="lg"
                   disabled={
-                    !finishedProductId ||
-                    componentsCart.length === 0 ||
-                    completeMutation.isPending
+                    !finishedProductId || componentsCart.length === 0 || completeMutation.isPending
                   }
                   onClick={() => completeMutation.mutate()}
                 >
-                  {completeMutation.isPending ? 'جارٍ التجميع...' : 'تأكيد إتمام التجميع وإصدار السند'}
+                  {completeMutation.isPending
+                    ? 'جارٍ التجميع...'
+                    : 'تأكيد إتمام التجميع وإصدار السند'}
                 </Button>
               </div>
             </div>
@@ -454,10 +474,24 @@ export function BomTemplatesScreen(): React.JSX.Element {
 
   const products = productsQuery.data ?? [];
   const columns: DataTableColumn<BomTemplateRow>[] = [
-    { key: 'name', header: 'اسم القالب', cell: (r) => <span className="font-bold">{r.nameAr}</span> },
+    {
+      key: 'name',
+      header: 'اسم القالب',
+      cell: (r) => <span className="font-bold">{r.nameAr}</span>,
+    },
     { key: 'fin', header: 'المنتج النهائي', cell: (r) => r.finishedProductNameAr },
-    { key: 'ver', header: 'الإصدار', align: 'center', cell: (r) => <Badge variant="info">v{r.version}</Badge> },
-    { key: 'lines', header: 'عدد المكونات', align: 'center', cell: (r) => <span className="tabular-nums">{r.lines.length}</span> },
+    {
+      key: 'ver',
+      header: 'الإصدار',
+      align: 'center',
+      cell: (r) => <Badge variant="info">v{r.version}</Badge>,
+    },
+    {
+      key: 'lines',
+      header: 'عدد المكونات',
+      align: 'center',
+      cell: (r) => <span className="tabular-nums">{r.lines.length}</span>,
+    },
   ];
 
   return (

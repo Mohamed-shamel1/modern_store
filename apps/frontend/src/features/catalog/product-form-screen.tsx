@@ -1,7 +1,12 @@
 import * as React from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { PackagePlus } from 'lucide-react';
-import type { CategoryDto, MeasurementUnit, ProductDto, ProductType } from '@modern-store/shared-types';
+import type {
+  CategoryDto,
+  MeasurementUnit,
+  ProductDto,
+  ProductType,
+} from '@modern-store/shared-types';
 import { createProductSchema } from '@modern-store/validation';
 import { CollapsibleSection } from '@/components/shared/collapsible-section';
 import { FormField } from '@/components/shared/form-field';

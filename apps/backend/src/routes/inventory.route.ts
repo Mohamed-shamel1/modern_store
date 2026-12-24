@@ -280,33 +280,37 @@ export function createInventoryRouter(
     }
   });
 
-  router.post('/purchases/confirm', requireRole('OWNER'), async (req: AuthenticatedRequest, res) => {
-    const parsed = confirmPurchaseSchema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({
-        code: 'VALIDATION_ERROR',
-        messageAr: parsed.error.issues[0]?.message ?? 'بيانات فاتورة الشراء غير صحيحة',
-      });
-      return;
-    }
-    try {
-      const receipt = await service.confirmPurchaseReceipt(parsed.data);
-      res.status(receipt.replayed ? 200 : 201).json({ receipt });
-    } catch (error) {
-      if (error instanceof InventoryDomainError) {
-        res.status(error.statusCode).json({ code: error.code, messageAr: error.messageAr });
-        return;
-      }
-      if (error instanceof DatabaseUnavailableError) {
-        res.status(503).json({
-          code: 'DATABASE_UNAVAILABLE',
-          messageAr: 'قاعدة البيانات المحلية غير متصلة حالياً',
+  router.post(
+    '/purchases/confirm',
+    requireRole('OWNER'),
+    async (req: AuthenticatedRequest, res) => {
+      const parsed = confirmPurchaseSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          code: 'VALIDATION_ERROR',
+          messageAr: parsed.error.issues[0]?.message ?? 'بيانات فاتورة الشراء غير صحيحة',
         });
         return;
       }
-      res.status(500).json({ code: 'INTERNAL_ERROR', messageAr: 'تعذر تأكيد فاتورة الشراء' });
-    }
-  });
+      try {
+        const receipt = await service.confirmPurchaseReceipt(parsed.data);
+        res.status(receipt.replayed ? 200 : 201).json({ receipt });
+      } catch (error) {
+        if (error instanceof InventoryDomainError) {
+          res.status(error.statusCode).json({ code: error.code, messageAr: error.messageAr });
+          return;
+        }
+        if (error instanceof DatabaseUnavailableError) {
+          res.status(503).json({
+            code: 'DATABASE_UNAVAILABLE',
+            messageAr: 'قاعدة البيانات المحلية غير متصلة حالياً',
+          });
+          return;
+        }
+        res.status(500).json({ code: 'INTERNAL_ERROR', messageAr: 'تعذر تأكيد فاتورة الشراء' });
+      }
+    },
+  );
 
   return router;
 }

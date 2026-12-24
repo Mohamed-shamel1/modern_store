@@ -115,7 +115,18 @@ describe('Worst-Case & Live UX Verification (Frontend)', () => {
               paidAmount: 1000,
               remainingAmount: 500,
               paymentMethod: 'CREDIT',
-              totals: { customerPayable: 1500, lines: [{ id: 'l-1', descriptionAr: 'موتور', qty: 1, customerUnitPrice: 1500, customerLineTotal: 1500 }] },
+              totals: {
+                customerPayable: 1500,
+                lines: [
+                  {
+                    id: 'l-1',
+                    descriptionAr: 'موتور',
+                    qty: 1,
+                    customerUnitPrice: 1500,
+                    customerLineTotal: 1500,
+                  },
+                ],
+              },
             },
             {
               id: 'inv-2',
@@ -126,7 +137,18 @@ describe('Worst-Case & Live UX Verification (Frontend)', () => {
               paidAmount: 350,
               remainingAmount: 0,
               paymentMethod: 'CASH',
-              totals: { customerPayable: 350, lines: [{ id: 'l-2', descriptionAr: 'مصنعية صيانة', qty: 1, customerUnitPrice: 350, customerLineTotal: 350 }] },
+              totals: {
+                customerPayable: 350,
+                lines: [
+                  {
+                    id: 'l-2',
+                    descriptionAr: 'مصنعية صيانة',
+                    qty: 1,
+                    customerUnitPrice: 350,
+                    customerLineTotal: 350,
+                  },
+                ],
+              },
             },
           ],
         }),
@@ -173,7 +195,13 @@ describe('Worst-Case & Live UX Verification (Frontend)', () => {
               totals: {
                 customerPayable: 1000,
                 lines: [
-                  { id: 'l-1', descriptionAr: 'رأس كمبروسر', qty: 1, customerUnitPrice: 1000, customerLineTotal: 1000 },
+                  {
+                    id: 'l-1',
+                    descriptionAr: 'رأس كمبروسر',
+                    qty: 1,
+                    customerUnitPrice: 1000,
+                    customerLineTotal: 1000,
+                  },
                 ],
               },
             },

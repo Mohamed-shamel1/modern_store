@@ -232,9 +232,11 @@ export class PrismaSalesRepository {
           const line = input.lines[i]!;
           const maybeProduct = await tx.product.findFirst({
             where: {
-              OR: [{ id: line.id.match(/^[0-9a-f-]{36}$/i) ? line.id : undefined }, { internalCode: line.id }].filter(
-                (c): c is { id: string } | { internalCode: string } =>
-                  Object.values(c).some((v) => v !== undefined),
+              OR: [
+                { id: line.id.match(/^[0-9a-f-]{36}$/i) ? line.id : undefined },
+                { internalCode: line.id },
+              ].filter((c): c is { id: string } | { internalCode: string } =>
+                Object.values(c).some((v) => v !== undefined),
               ),
             },
           });
@@ -257,9 +259,7 @@ export class PrismaSalesRepository {
                 },
               },
             });
-            const available = roundQty(
-              toNum(balance?.onHandQty) - toNum(balance?.reservedQty),
-            );
+            const available = roundQty(toNum(balance?.onHandQty) - toNum(balance?.reservedQty));
             if (available < line.qty) {
               return {
                 invoice: null as unknown as StoredSaleInvoice,
@@ -361,8 +361,7 @@ export class PrismaSalesRepository {
 
         // Record commission entry (OD-04: pending proportionally on credit sales)
         if (input.sellerEmployeeId && totals.commissionAmount > 0) {
-          const paidRatio =
-            totals.customerPayable > 0 ? paidAmount / totals.customerPayable : 1;
+          const paidRatio = totals.customerPayable > 0 ? paidAmount / totals.customerPayable : 1;
           const eligibleAmount = roundMoney(totals.commissionAmount * paidRatio);
           await tx.commissionEntry.create({
             data: {
@@ -475,7 +474,11 @@ export class PrismaSalesRepository {
       const remaining = toNum(invoice.remainingAmount);
       if (remaining <= 0) {
         return {
-          error: { status: 400, code: 'ALREADY_PAID', messageAr: 'هذه الفاتورة مسددة بالكامل بالفعل' },
+          error: {
+            status: 400,
+            code: 'ALREADY_PAID',
+            messageAr: 'هذه الفاتورة مسددة بالكامل بالفعل',
+          },
         };
       }
       const collectAmt = roundMoney(Math.min(remaining, input.amount));
@@ -519,7 +522,10 @@ export class PrismaSalesRepository {
       const commEntry = invoice.commissionEntries[0];
       const totalPayable = toNum(invoice.customerPayable);
       if (commEntry && totalPayable > 0) {
-        const netAccrued = Math.max(0, toNum(commEntry.accruedAmount) - toNum(commEntry.reversedAmount));
+        const netAccrued = Math.max(
+          0,
+          toNum(commEntry.accruedAmount) - toNum(commEntry.reversedAmount),
+        );
         const eligible = roundMoney(netAccrued * (nextPaid / totalPayable));
         await tx.commissionEntry.update({
           where: { id: commEntry.id },
@@ -564,8 +570,7 @@ export class PrismaSalesRepository {
       month: '2-digit',
       day: '2-digit',
     }).format(new Date());
-    const targetDate =
-      dateIso && /^\d{4}-\d{2}-\d{2}$/.test(dateIso) ? dateIso : todayCairo;
+    const targetDate = dateIso && /^\d{4}-\d{2}-\d{2}$/.test(dateIso) ? dateIso : todayCairo;
 
     const startOfDay = new Date(`${targetDate}T00:00:00.000+02:00`);
     const endOfDay = new Date(`${targetDate}T23:59:59.999+02:00`);
@@ -588,13 +593,9 @@ export class PrismaSalesRepository {
     const invoices = rows.map(mapInvoiceRow);
     const salesCount = invoices.filter((i) => i.sourceType !== 'MAINTENANCE').length;
     const maintenanceCount = invoices.filter((i) => i.sourceType === 'MAINTENANCE').length;
-    const totalAmount = roundMoney(
-      invoices.reduce((sum, i) => sum + i.totals.customerPayable, 0),
-    );
+    const totalAmount = roundMoney(invoices.reduce((sum, i) => sum + i.totals.customerPayable, 0));
     const paidAmount = roundMoney(invoices.reduce((sum, i) => sum + i.paidAmount, 0));
-    const remainingAmount = roundMoney(
-      invoices.reduce((sum, i) => sum + i.remainingAmount, 0),
-    );
+    const remainingAmount = roundMoney(invoices.reduce((sum, i) => sum + i.remainingAmount, 0));
 
     return {
       date: targetDate,
@@ -644,14 +645,8 @@ export class PrismaSalesRepository {
       const totalSales = roundMoney(
         row.salesInvoices.reduce((sum, inv) => sum + toNum(inv.customerPayable), 0),
       );
-      const paidAtInvoice = row.salesInvoices.reduce(
-        (sum, inv) => sum + toNum(inv.paidAmount),
-        0,
-      );
-      const standaloneCollections = row.treasuryTxs.reduce(
-        (sum, tx) => sum + toNum(tx.amount),
-        0,
-      );
+      const paidAtInvoice = row.salesInvoices.reduce((sum, inv) => sum + toNum(inv.paidAmount), 0);
+      const standaloneCollections = row.treasuryTxs.reduce((sum, tx) => sum + toNum(tx.amount), 0);
       return {
         id: row.id,
         name: row.name,

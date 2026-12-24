@@ -172,7 +172,9 @@ export function CategoriesScreen(): React.JSX.Element {
               <Button
                 type="submit"
                 size="lg"
-                disabled={code.trim().length < 2 || nameAr.trim().length < 2 || createMutation.isPending}
+                disabled={
+                  code.trim().length < 2 || nameAr.trim().length < 2 || createMutation.isPending
+                }
               >
                 <Plus className="h-5 w-5" />
                 <span>{createMutation.isPending ? 'جارٍ الحفظ...' : 'حفظ التصنيف'}</span>

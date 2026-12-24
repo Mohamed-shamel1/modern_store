@@ -110,12 +110,14 @@ export function createReportsRouter(sessions: SessionStore): Router {
       });
       return;
     }
-    const fromParam = typeof req.query.from === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.from)
-      ? req.query.from
-      : null;
-    const toParam = typeof req.query.to === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.to)
-      ? req.query.to
-      : null;
+    const fromParam =
+      typeof req.query.from === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.from)
+        ? req.query.from
+        : null;
+    const toParam =
+      typeof req.query.to === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.to)
+        ? req.query.to
+        : null;
 
     const dateFilter =
       fromParam || toParam
@@ -144,8 +146,7 @@ export function createReportsRouter(sessions: SessionStore): Router {
 
       const netBaseRevenue = roundMoney(
         invoices.reduce(
-          (sum, inv) =>
-            sum + (Number(inv.baseSubtotal) - Number(inv.discountAmount)),
+          (sum, inv) => sum + (Number(inv.baseSubtotal) - Number(inv.discountAmount)),
           0,
         ),
       );

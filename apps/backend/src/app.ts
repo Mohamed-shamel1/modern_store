@@ -19,14 +19,8 @@ import { createReportsRouter } from './routes/reports.route.js';
 import { createReturnsRouter } from './routes/returns.route.js';
 import { createSettingsRouter } from './routes/settings.route.js';
 import { createTreasuryRouter, type TreasuryServicePort } from './routes/treasury.route.js';
-import {
-  createInventoryRouter,
-  type InventoryServicePort,
-} from './routes/inventory.route.js';
-import {
-  createSalesRouter,
-  type SalesServicePort,
-} from './routes/sales.route.js';
+import { createInventoryRouter, type InventoryServicePort } from './routes/inventory.route.js';
+import { createSalesRouter, type SalesServicePort } from './routes/sales.route.js';
 import { type CatalogRepository, PrismaCatalogRepository } from './services/catalog.repository.js';
 import {
   type IdentityRepository,

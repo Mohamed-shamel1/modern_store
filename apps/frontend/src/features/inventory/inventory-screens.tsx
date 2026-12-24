@@ -71,10 +71,29 @@ export function InventoryBalancesScreen(): React.JSX.Element {
   });
 
   const columns: DataTableColumn<BalanceRow>[] = [
-    { key: 'name', header: 'الصنف', cell: (r) => <span className="font-bold">{r.productNameAr}</span> },
-    { key: 'loc', header: 'الموقع', align: 'center', cell: (r) => <Badge variant="neutral">{LOCATION_AR[r.locationCode] ?? r.locationCode}</Badge> },
-    { key: 'onHand', header: 'الفعلي', align: 'center', cell: (r) => <span className="tabular-nums">{r.onHandQty}</span> },
-    { key: 'reserved', header: 'المحجوز', align: 'center', cell: (r) => <span className="tabular-nums">{r.reservedQty}</span> },
+    {
+      key: 'name',
+      header: 'الصنف',
+      cell: (r) => <span className="font-bold">{r.productNameAr}</span>,
+    },
+    {
+      key: 'loc',
+      header: 'الموقع',
+      align: 'center',
+      cell: (r) => <Badge variant="neutral">{LOCATION_AR[r.locationCode] ?? r.locationCode}</Badge>,
+    },
+    {
+      key: 'onHand',
+      header: 'الفعلي',
+      align: 'center',
+      cell: (r) => <span className="tabular-nums">{r.onHandQty}</span>,
+    },
+    {
+      key: 'reserved',
+      header: 'المحجوز',
+      align: 'center',
+      cell: (r) => <span className="tabular-nums">{r.reservedQty}</span>,
+    },
     {
       key: 'available',
       header: 'المتاح',
@@ -89,8 +108,7 @@ export function InventoryBalancesScreen(): React.JSX.Element {
             key: 'mwa',
             header: 'متوسط التكلفة (MWA)',
             align: 'left' as const,
-            cell: (r: BalanceRow) =>
-              r.mwaCost !== null ? formatCurrencyEgp(r.mwaCost) : '—',
+            cell: (r: BalanceRow) => (r.mwaCost !== null ? formatCurrencyEgp(r.mwaCost) : '—'),
           },
         ]
       : []),
@@ -155,25 +173,48 @@ export function InventoryMovementsScreen(): React.JSX.Element {
   });
 
   const columns: DataTableColumn<MovementRow>[] = [
-    { key: 'ref', header: 'المرجع', cell: (r) => <span className="font-mono text-sm" dir="ltr">{r.referenceCode || '—'}</span> },
+    {
+      key: 'ref',
+      header: 'المرجع',
+      cell: (r) => (
+        <span className="font-mono text-sm" dir="ltr">
+          {r.referenceCode || '—'}
+        </span>
+      ),
+    },
     {
       key: 'type',
       header: 'نوع الحركة',
       align: 'center',
-      cell: (r) => <Badge variant="info">{MOVEMENT_TYPE_AR[r.movementType] ?? r.movementType}</Badge>,
+      cell: (r) => (
+        <Badge variant="info">{MOVEMENT_TYPE_AR[r.movementType] ?? r.movementType}</Badge>
+      ),
     },
     {
       key: 'delta',
       header: 'التغير',
       align: 'center',
       cell: (r) => (
-        <span className={r.qtyDelta >= 0 ? 'font-bold text-success' : 'font-bold text-destructive'} dir="ltr">
+        <span
+          className={r.qtyDelta >= 0 ? 'font-bold text-success' : 'font-bold text-destructive'}
+          dir="ltr"
+        >
           {r.qtyDelta >= 0 ? `+${r.qtyDelta}` : r.qtyDelta}
         </span>
       ),
     },
-    { key: 'after', header: 'الرصيد بعد', align: 'center', cell: (r) => <span className="tabular-nums">{r.balanceAfter}</span> },
-    { key: 'cost', header: 'التكلفة المجمّدة', align: 'left', cell: (r) => formatCurrencyEgp(r.unitCost) },
+    {
+      key: 'after',
+      header: 'الرصيد بعد',
+      align: 'center',
+      cell: (r) => <span className="tabular-nums">{r.balanceAfter}</span>,
+    },
+    {
+      key: 'cost',
+      header: 'التكلفة المجمّدة',
+      align: 'left',
+      cell: (r) => formatCurrencyEgp(r.unitCost),
+    },
   ];
 
   return (
@@ -245,11 +286,37 @@ export function PurchasesHistoryScreen(): React.JSX.Element {
   });
 
   const columns: DataTableColumn<PurchaseInvoiceSummaryRow>[] = [
-    { key: 'code', header: 'رقم الفاتورة', cell: (r) => <span className="font-mono font-bold" dir="ltr">{r.code}</span> },
-    { key: 'supplier', header: 'المورد', cell: (r) => <span className="font-bold">{r.supplierName}</span> },
-    { key: 'date', header: 'التاريخ', cell: (r) => <span dir="ltr">{r.createdAt.slice(0, 10)}</span> },
-    { key: 'lines', header: 'الأصناف', align: 'center', cell: (r) => <span className="tabular-nums">{r.lineCount}</span> },
-    { key: 'total', header: 'الإجمالي', align: 'left', cell: (r) => formatCurrencyEgp(r.totalAmount) },
+    {
+      key: 'code',
+      header: 'رقم الفاتورة',
+      cell: (r) => (
+        <span className="font-mono font-bold" dir="ltr">
+          {r.code}
+        </span>
+      ),
+    },
+    {
+      key: 'supplier',
+      header: 'المورد',
+      cell: (r) => <span className="font-bold">{r.supplierName}</span>,
+    },
+    {
+      key: 'date',
+      header: 'التاريخ',
+      cell: (r) => <span dir="ltr">{r.createdAt.slice(0, 10)}</span>,
+    },
+    {
+      key: 'lines',
+      header: 'الأصناف',
+      align: 'center',
+      cell: (r) => <span className="tabular-nums">{r.lineCount}</span>,
+    },
+    {
+      key: 'total',
+      header: 'الإجمالي',
+      align: 'left',
+      cell: (r) => formatCurrencyEgp(r.totalAmount),
+    },
     { key: 'paid', header: 'المدفوع', align: 'left', cell: (r) => formatCurrencyEgp(r.paidAmount) },
     {
       key: 'rem',
@@ -537,7 +604,12 @@ export function SuppliersScreen(): React.JSX.Element {
   const columns: DataTableColumn<SupplierRow>[] = [
     { key: 'name', header: 'اسم المورد', cell: (r) => <span className="font-bold">{r.name}</span> },
     { key: 'phone', header: 'التليفون', cell: (r) => <span dir="ltr">{r.phone || '—'}</span> },
-    { key: 'total', header: 'إجمالي المشتريات', align: 'left', cell: (r) => formatCurrencyEgp(r.totalPurchased) },
+    {
+      key: 'total',
+      header: 'إجمالي المشتريات',
+      align: 'left',
+      cell: (r) => formatCurrencyEgp(r.totalPurchased),
+    },
     { key: 'paid', header: 'المدفوع', align: 'left', cell: (r) => formatCurrencyEgp(r.totalPaid) },
     {
       key: 'rem',

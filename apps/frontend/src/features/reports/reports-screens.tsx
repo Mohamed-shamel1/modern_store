@@ -67,8 +67,17 @@ export function StocktakingScreen(): React.JSX.Element {
   });
 
   const columns: DataTableColumn<StockBalanceForCount>[] = [
-    { key: 'name', header: 'الصنف', cell: (r) => <span className="font-bold">{r.productNameAr}</span> },
-    { key: 'expected', header: 'المتوقع بالنظام', align: 'center', cell: (r) => <span className="tabular-nums">{r.onHandQty}</span> },
+    {
+      key: 'name',
+      header: 'الصنف',
+      cell: (r) => <span className="font-bold">{r.productNameAr}</span>,
+    },
+    {
+      key: 'expected',
+      header: 'المتوقع بالنظام',
+      align: 'center',
+      cell: (r) => <span className="tabular-nums">{r.onHandQty}</span>,
+    },
     {
       key: 'counted',
       header: 'العد الفعلي',

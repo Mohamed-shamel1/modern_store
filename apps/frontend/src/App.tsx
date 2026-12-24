@@ -544,7 +544,8 @@ export function App(): React.JSX.Element {
                     <CardHeader className="pb-2">
                       <CardDescription>مبيعات وصيانة اليوم</CardDescription>
                       <CardTitle className="text-2xl tabular-nums">
-                        {dashboardSummaryQuery.data.summary.todaySalesTotal.toLocaleString('ar-EG')} ج.م
+                        {dashboardSummaryQuery.data.summary.todaySalesTotal.toLocaleString('ar-EG')}{' '}
+                        ج.م
                       </CardTitle>
                     </CardHeader>
                     <CardContent className="text-xs text-muted-foreground">
@@ -555,7 +556,10 @@ export function App(): React.JSX.Element {
                     <CardHeader className="pb-2">
                       <CardDescription>المحصل اليوم</CardDescription>
                       <CardTitle className="text-2xl tabular-nums text-emerald-500">
-                        {dashboardSummaryQuery.data.summary.todayCollectedTotal.toLocaleString('ar-EG')} ج.م
+                        {dashboardSummaryQuery.data.summary.todayCollectedTotal.toLocaleString(
+                          'ar-EG',
+                        )}{' '}
+                        ج.م
                       </CardTitle>
                     </CardHeader>
                   </Card>
@@ -566,7 +570,10 @@ export function App(): React.JSX.Element {
                     <CardHeader className="pb-2">
                       <CardDescription>فلوس عند العملاء (آجل) — اضغط للعرض</CardDescription>
                       <CardTitle className="text-2xl tabular-nums text-amber-500">
-                        {dashboardSummaryQuery.data.summary.customerReceivablesTotal.toLocaleString('ar-EG')} ج.م
+                        {dashboardSummaryQuery.data.summary.customerReceivablesTotal.toLocaleString(
+                          'ar-EG',
+                        )}{' '}
+                        ج.م
                       </CardTitle>
                     </CardHeader>
                   </Card>
@@ -582,69 +589,69 @@ export function App(): React.JSX.Element {
               ) : null}
 
               <Card>
-              <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-4">
-                <div>
-                  <CardTitle className="flex items-center gap-2.5">
-                    <ClipboardList className="h-6 w-6 text-primary" />
-                    <span>حالة البنية التحتية المحلية (بدون إنترنت)</span>
-                  </CardTitle>
-                  <CardDescription>
-                    فحص الاتصال بالخادم المحلي وقاعدة بيانات PostgreSQL ومجلدات التخزين المستقلة
-                  </CardDescription>
-                </div>
-                {healthQuery.isSuccess ? (
-                  <Badge variant={healthQuery.data.status === 'ok' ? 'success' : 'warning'}>
-                    {healthQuery.data.status === 'ok'
-                      ? 'جميع الخدمات المحلية متصلة'
-                      : 'الخادم يعمل — بانتظار تشغيل قاعدة البيانات'}
-                  </Badge>
-                ) : healthQuery.isLoading ? (
-                  <Badge variant="neutral">جاري الفحص...</Badge>
-                ) : (
-                  <Badge variant="danger">الخادم المحلي غير متصل حالياً</Badge>
-                )}
-              </CardHeader>
-
-              <CardContent>
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-                  <div className="rounded-lg border border-border bg-background p-4">
-                    <div className="flex items-center gap-2 text-base font-bold text-foreground">
-                      <CheckCircle2 className="h-5 w-5 text-primary" />
-                      <span>الخادم المحلي (Express API)</span>
-                    </div>
-                    <p className="mt-2 text-sm text-muted-foreground">
-                      {healthQuery.isSuccess
-                        ? `متصل محلياً — العملة: ${healthQuery.data.currency} (ج.م)`
-                        : 'شغّل أمر التطوير المحلي للاتصال بالخادم على المنفذ 4100'}
-                    </p>
+                <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-4">
+                  <div>
+                    <CardTitle className="flex items-center gap-2.5">
+                      <ClipboardList className="h-6 w-6 text-primary" />
+                      <span>حالة البنية التحتية المحلية (بدون إنترنت)</span>
+                    </CardTitle>
+                    <CardDescription>
+                      فحص الاتصال بالخادم المحلي وقاعدة بيانات PostgreSQL ومجلدات التخزين المستقلة
+                    </CardDescription>
                   </div>
+                  {healthQuery.isSuccess ? (
+                    <Badge variant={healthQuery.data.status === 'ok' ? 'success' : 'warning'}>
+                      {healthQuery.data.status === 'ok'
+                        ? 'جميع الخدمات المحلية متصلة'
+                        : 'الخادم يعمل — بانتظار تشغيل قاعدة البيانات'}
+                    </Badge>
+                  ) : healthQuery.isLoading ? (
+                    <Badge variant="neutral">جاري الفحص...</Badge>
+                  ) : (
+                    <Badge variant="danger">الخادم المحلي غير متصل حالياً</Badge>
+                  )}
+                </CardHeader>
 
-                  <div className="rounded-lg border border-border bg-background p-4">
-                    <div className="flex items-center gap-2 text-base font-bold text-foreground">
-                      <Database className="h-5 w-5 text-primary" />
-                      <span>قاعدة البيانات (PostgreSQL)</span>
+                <CardContent>
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                    <div className="rounded-lg border border-border bg-background p-4">
+                      <div className="flex items-center gap-2 text-base font-bold text-foreground">
+                        <CheckCircle2 className="h-5 w-5 text-primary" />
+                        <span>الخادم المحلي (Express API)</span>
+                      </div>
+                      <p className="mt-2 text-sm text-muted-foreground">
+                        {healthQuery.isSuccess
+                          ? `متصل محلياً — العملة: ${healthQuery.data.currency} (ج.م)`
+                          : 'شغّل أمر التطوير المحلي للاتصال بالخادم على المنفذ 4100'}
+                      </p>
                     </div>
-                    <p className="mt-2 text-sm text-muted-foreground">
-                      {healthQuery.isSuccess
-                        ? healthQuery.data.database.messageAr
-                        : 'سيتم التحقق فور اتصال الخادم المحلي'}
-                    </p>
-                  </div>
 
-                  <div className="rounded-lg border border-border bg-background p-4">
-                    <div className="flex items-center gap-2 text-base font-bold text-foreground">
-                      <HardDrive className="h-5 w-5 text-primary" />
-                      <span>مجلدات التخزين المستقلة</span>
+                    <div className="rounded-lg border border-border bg-background p-4">
+                      <div className="flex items-center gap-2 text-base font-bold text-foreground">
+                        <Database className="h-5 w-5 text-primary" />
+                        <span>قاعدة البيانات (PostgreSQL)</span>
+                      </div>
+                      <p className="mt-2 text-sm text-muted-foreground">
+                        {healthQuery.isSuccess
+                          ? healthQuery.data.database.messageAr
+                          : 'سيتم التحقق فور اتصال الخادم المحلي'}
+                      </p>
                     </div>
-                    <p className="mt-2 text-sm text-muted-foreground">
-                      {healthQuery.isSuccess
-                        ? healthQuery.data.storage.messageAr
-                        : 'مفصولة بالكامل عن ملفات التثبيت لحماية صور المنتجات والنسخ الاحتياطية'}
-                    </p>
+
+                    <div className="rounded-lg border border-border bg-background p-4">
+                      <div className="flex items-center gap-2 text-base font-bold text-foreground">
+                        <HardDrive className="h-5 w-5 text-primary" />
+                        <span>مجلدات التخزين المستقلة</span>
+                      </div>
+                      <p className="mt-2 text-sm text-muted-foreground">
+                        {healthQuery.isSuccess
+                          ? healthQuery.data.storage.messageAr
+                          : 'مفصولة بالكامل عن ملفات التثبيت لحماية صور المنتجات والنسخ الاحتياطية'}
+                      </p>
+                    </div>
                   </div>
-                </div>
-              </CardContent>
-            </Card>
+                </CardContent>
+              </Card>
             </div>
           ) : (
             <EmptyState

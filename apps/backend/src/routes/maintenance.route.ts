@@ -27,7 +27,14 @@ export interface MaintenanceOrderRecord {
   deviceTypeAr: string;
   deviceBrandModel: string | null;
   reportedDefectAr: string;
-  status: 'RECEIVED' | 'INSPECTING' | 'IN_REPAIR' | 'AWAITING_PARTS' | 'COMPLETED' | 'DELIVERED' | 'CANCELLED';
+  status:
+    | 'RECEIVED'
+    | 'INSPECTING'
+    | 'IN_REPAIR'
+    | 'AWAITING_PARTS'
+    | 'COMPLETED'
+    | 'DELIVERED'
+    | 'CANCELLED';
   intakeDateIso: string;
   deviceTagText: string;
   usedParts: MaintenanceUsedPart[];
@@ -210,11 +217,17 @@ export interface MaintenanceServicePort {
   createIntake(
     input: z.infer<typeof createIntakeSchema>,
   ): MaintenanceOrderRecord | Promise<MaintenanceOrderRecord>;
-  issueActualPart(orderId: string, input: z.infer<typeof issuePartSchema>):
+  issueActualPart(
+    orderId: string,
+    input: z.infer<typeof issuePartSchema>,
+  ):
     | { part: MaintenanceUsedPart; replayed: boolean }
     | null
     | Promise<{ part: MaintenanceUsedPart; replayed: boolean } | null>;
-  generateCustomerInvoice(orderId: string, input: z.infer<typeof generateInvoiceSchema>):
+  generateCustomerInvoice(
+    orderId: string,
+    input: z.infer<typeof generateInvoiceSchema>,
+  ):
     | {
         invoiceCode: string;
         customerName: string;

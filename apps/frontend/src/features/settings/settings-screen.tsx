@@ -119,9 +119,9 @@ export function SettingsScreen(): React.JSX.Element {
           method: 'POST',
           token,
           body: JSON.stringify({
-          passphrase: backupPassphrase,
-          targetDirectory: backupTargetDir.trim() || null,
-        }),
+            passphrase: backupPassphrase,
+            targetDirectory: backupTargetDir.trim() || null,
+          }),
         },
       ),
     onSuccess: (data) => {
@@ -340,9 +340,7 @@ export function SettingsScreen(): React.JSX.Element {
                   <Input
                     id="set-printer"
                     value={form.thermalPrinterName ?? ''}
-                    onChange={(e) =>
-                      setForm((f) => ({ ...f, thermalPrinterName: e.target.value }))
-                    }
+                    onChange={(e) => setForm((f) => ({ ...f, thermalPrinterName: e.target.value }))}
                     placeholder="مثال: XP-80C"
                   />
                 </FormField>
@@ -360,9 +358,7 @@ export function SettingsScreen(): React.JSX.Element {
                   <Textarea
                     id="set-mnt-terms"
                     value={form.maintenanceTermsAr ?? ''}
-                    onChange={(e) =>
-                      setForm((f) => ({ ...f, maintenanceTermsAr: e.target.value }))
-                    }
+                    onChange={(e) => setForm((f) => ({ ...f, maintenanceTermsAr: e.target.value }))}
                   />
                 </FormField>
               </div>
@@ -505,7 +501,10 @@ export function SettingsScreen(): React.JSX.Element {
                 size="lg"
                 className="w-full"
                 disabled={
-                  !token || currentPin.length < 4 || newPin.length < 4 || changePinMutation.isPending
+                  !token ||
+                  currentPin.length < 4 ||
+                  newPin.length < 4 ||
+                  changePinMutation.isPending
                 }
               >
                 <KeyRound className="h-5 w-5" />

@@ -66,9 +66,7 @@ export function PosScreen(): React.JSX.Element {
     setCart((prev) => {
       const existing = prev.find((l) => l.productId === product.id);
       if (existing) {
-        return prev.map((l) =>
-          l.productId === product.id ? { ...l, qty: l.qty + 1 } : l,
-        );
+        return prev.map((l) => (l.productId === product.id ? { ...l, qty: l.qty + 1 } : l));
       }
       return [
         ...prev,
@@ -96,7 +94,9 @@ export function PosScreen(): React.JSX.Element {
           method: 'POST',
           token,
           body: JSON.stringify({
-            idempotencyKey: confirmNow ? `pos-${Date.now()}-${Math.random().toString(36).slice(2, 8)}` : undefined,
+            idempotencyKey: confirmNow
+              ? `pos-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+              : undefined,
             customerName: customerName.trim(),
             customerPhone: customerPhone.trim() || null,
             paymentMethod,
@@ -300,14 +300,24 @@ export function PosScreen(): React.JSX.Element {
             <Button
               variant="outline"
               size="lg"
-              disabled={!token || cart.length === 0 || customerName.trim().length < 2 || saleMutation.isPending}
+              disabled={
+                !token ||
+                cart.length === 0 ||
+                customerName.trim().length < 2 ||
+                saleMutation.isPending
+              }
               onClick={() => saleMutation.mutate(false)}
             >
               حفظ كمسودة
             </Button>
             <Button
               size="xl"
-              disabled={!token || cart.length === 0 || customerName.trim().length < 2 || saleMutation.isPending}
+              disabled={
+                !token ||
+                cart.length === 0 ||
+                customerName.trim().length < 2 ||
+                saleMutation.isPending
+              }
               onClick={() => saleMutation.mutate(true)}
             >
               {saleMutation.isPending ? 'جارٍ التأكيد...' : 'تأكيد الفاتورة وطباعة الإيصال'}
@@ -390,7 +400,9 @@ function InvoiceThermalPanel({
   const pushToast = useToastStore((state) => state.pushToast);
   const queryClient = useQueryClient();
   const [collectAmt, setCollectAmt] = React.useState(String(invoice.remainingAmount || ''));
-  const [collectAccount, setCollectAccount] = React.useState<'CASH_MAIN' | 'VODAFONE_CASH' | 'INSTAPAY'>('CASH_MAIN');
+  const [collectAccount, setCollectAccount] = React.useState<
+    'CASH_MAIN' | 'VODAFONE_CASH' | 'INSTAPAY'
+  >('CASH_MAIN');
 
   React.useEffect(() => {
     setCollectAmt(invoice.remainingAmount > 0 ? String(invoice.remainingAmount) : '');
@@ -557,7 +569,11 @@ export function SalesInvoicesScreen(): React.JSX.Element {
         </Badge>
       ),
     },
-    { key: 'customer', header: 'العميل', cell: (r) => <span className="font-bold">{r.customerName}</span> },
+    {
+      key: 'customer',
+      header: 'العميل',
+      cell: (r) => <span className="font-bold">{r.customerName}</span>,
+    },
     {
       key: 'status',
       header: 'الحالة',
@@ -705,7 +721,15 @@ export function DailySalesScreen(): React.JSX.Element {
   };
 
   const columns: DataTableColumn<SaleInvoiceRow>[] = [
-    { key: 'code', header: 'رقم الفاتورة', cell: (r) => <span className="font-mono text-sm font-bold" dir="ltr">{r.code}</span> },
+    {
+      key: 'code',
+      header: 'رقم الفاتورة',
+      cell: (r) => (
+        <span className="font-mono text-sm font-bold" dir="ltr">
+          {r.code}
+        </span>
+      ),
+    },
     {
       key: 'source',
       header: 'النوع',
@@ -716,14 +740,23 @@ export function DailySalesScreen(): React.JSX.Element {
         </Badge>
       ),
     },
-    { key: 'customer', header: 'العميل', cell: (r) => <span className="font-bold">{r.customerName}</span> },
+    {
+      key: 'customer',
+      header: 'العميل',
+      cell: (r) => <span className="font-bold">{r.customerName}</span>,
+    },
     {
       key: 'lines',
       header: 'البنود',
       align: 'center',
       cell: (r) => <span className="tabular-nums">{(r.totals.lines ?? []).length}</span>,
     },
-    { key: 'total', header: 'الإجمالي', align: 'left', cell: (r) => <span className="font-bold">{formatCurrencyEgp(r.totals.customerPayable)}</span> },
+    {
+      key: 'total',
+      header: 'الإجمالي',
+      align: 'left',
+      cell: (r) => <span className="font-bold">{formatCurrencyEgp(r.totals.customerPayable)}</span>,
+    },
     { key: 'paid', header: 'المدفوع', align: 'left', cell: (r) => formatCurrencyEgp(r.paidAmount) },
     {
       key: 'rem',
@@ -834,11 +867,7 @@ export function DailySalesScreen(): React.JSX.Element {
                 onRetry={() => void summaryQuery.refetch()}
               />
             ) : summaryQuery.data && summaryQuery.data.invoices.length > 0 ? (
-              <DataTable
-                columns={columns}
-                data={summaryQuery.data.invoices}
-                rowKey={(r) => r.id}
-              />
+              <DataTable columns={columns} data={summaryQuery.data.invoices} rowKey={(r) => r.id} />
             ) : (
               <EmptyState
                 icon={ReceiptText}
@@ -878,7 +907,15 @@ export function CreditInvoicesScreen(): React.JSX.Element {
   const totalRemaining = creditInvoices.reduce((sum, inv) => sum + inv.remainingAmount, 0);
 
   const columns: DataTableColumn<SaleInvoiceRow>[] = [
-    { key: 'code', header: 'رقم الفاتورة', cell: (r) => <span className="font-mono text-sm font-bold" dir="ltr">{r.code}</span> },
+    {
+      key: 'code',
+      header: 'رقم الفاتورة',
+      cell: (r) => (
+        <span className="font-mono text-sm font-bold" dir="ltr">
+          {r.code}
+        </span>
+      ),
+    },
     {
       key: 'source',
       header: 'النوع',
@@ -889,10 +926,28 @@ export function CreditInvoicesScreen(): React.JSX.Element {
         </Badge>
       ),
     },
-    { key: 'customer', header: 'العميل', cell: (r) => <span className="font-bold">{r.customerName}</span> },
-    { key: 'phone', header: 'التليفون', cell: (r) => <span dir="ltr">{r.customerPhone || '—'}</span> },
-    { key: 'lines', header: 'البنود', align: 'center', cell: (r) => <span className="tabular-nums">{(r.totals.lines ?? []).length}</span> },
-    { key: 'total', header: 'الإجمالي', align: 'left', cell: (r) => formatCurrencyEgp(r.totals.customerPayable) },
+    {
+      key: 'customer',
+      header: 'العميل',
+      cell: (r) => <span className="font-bold">{r.customerName}</span>,
+    },
+    {
+      key: 'phone',
+      header: 'التليفون',
+      cell: (r) => <span dir="ltr">{r.customerPhone || '—'}</span>,
+    },
+    {
+      key: 'lines',
+      header: 'البنود',
+      align: 'center',
+      cell: (r) => <span className="tabular-nums">{(r.totals.lines ?? []).length}</span>,
+    },
+    {
+      key: 'total',
+      header: 'الإجمالي',
+      align: 'left',
+      cell: (r) => formatCurrencyEgp(r.totals.customerPayable),
+    },
     { key: 'paid', header: 'المدفوع', align: 'left', cell: (r) => formatCurrencyEgp(r.paidAmount) },
     {
       key: 'rem',
@@ -992,7 +1047,8 @@ export function CreditInvoicesScreen(): React.JSX.Element {
 export function CustomersScreen(): React.JSX.Element {
   const token = useAuthStore((state) => state.token);
   const [selectedCustomer, setSelectedCustomer] = React.useState<CustomerSummaryRow | null>(null);
-  const [selectedCustomerInvoice, setSelectedCustomerInvoice] = React.useState<SaleInvoiceRow | null>(null);
+  const [selectedCustomerInvoice, setSelectedCustomerInvoice] =
+    React.useState<SaleInvoiceRow | null>(null);
 
   const customersQuery = useQuery({
     queryKey: ['sales-customers', token],
@@ -1064,7 +1120,15 @@ export function CustomersScreen(): React.JSX.Element {
   ];
 
   const invoiceColumns: DataTableColumn<SaleInvoiceRow>[] = [
-    { key: 'code', header: 'رقم الفاتورة', cell: (r) => <span className="font-mono font-bold" dir="ltr">{r.code}</span> },
+    {
+      key: 'code',
+      header: 'رقم الفاتورة',
+      cell: (r) => (
+        <span className="font-mono font-bold" dir="ltr">
+          {r.code}
+        </span>
+      ),
+    },
     {
       key: 'source',
       header: 'النوع',
@@ -1085,7 +1149,12 @@ export function CustomersScreen(): React.JSX.Element {
         </Badge>
       ),
     },
-    { key: 'total', header: 'الإجمالي', align: 'left', cell: (r) => formatCurrencyEgp(r.totals.customerPayable) },
+    {
+      key: 'total',
+      header: 'الإجمالي',
+      align: 'left',
+      cell: (r) => formatCurrencyEgp(r.totals.customerPayable),
+    },
     { key: 'paid', header: 'المدفوع', align: 'left', cell: (r) => formatCurrencyEgp(r.paidAmount) },
     {
       key: 'rem',

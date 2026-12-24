@@ -108,11 +108,13 @@ Full register in [`docs/product-decisions/DECISIONS.md`](./docs/product-decision
 > **Completed since 23 December handover:** Live PostgreSQL 18 connection + migration + seed, all Prisma `$transaction` repositories (`inventory`, `sales`, `assembly`, `maintenance`, `treasury`, `returns`, `reports`, `settings`, `sequence`), full frontend API wiring (including POS cart, daily sales, credit invoices + collection, purchases history + supplier autocomplete, multi-component assembly + BOM templates + 80mm slip, maintenance status/parts/labor/invoice, stocktaking, live profit A4 report, backup/restore to `Desktop\ModernStore-Backups`, and print isolation fix for both `80mm` and `A4`).
 
 ### Priority 1 — Windows `.exe` Packaging & Hardware UAT (Required for Shop Cutover)
+
 1. Download Electron binary (`node node_modules/electron/install.js`) and build Windows installer (`npm run pack:dir -w @modern-store/desktop`).
 2. Test physical **80mm USB thermal printer** (customer receipt, maintenance invoice, `MNT-` device tag without phone, assembly slip) and **A4** report printout.
 3. Run all **14 PRD Section 15 acceptance tests** on the actual shop Windows 11 PC with the network cable unplugged, including a clean-machine encrypted backup restore drill from `Desktop\ModernStore-Backups`.
 
 ### Priority 2 — Optional V1.1 Enhancements (Non-Blocking)
+
 - Product image upload & maintenance intake photo capture/upload storing files inside `ERP_RUNTIME_DATA_DIR`.
 - Validated **Excel Opening Inventory Importer** (`FR-DAT-02`) with preview, duplicate detection, and row-level Arabic errors.
 - Direct **Local PDF Export** (`pdfkit` / Electron `printToPDF`) instead of browser print-to-PDF.

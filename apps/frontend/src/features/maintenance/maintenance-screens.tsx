@@ -25,7 +25,13 @@ interface MaintenanceOrderRow {
   reportedDefectAr: string;
   status: string;
   intakeDateIso: string;
-  usedParts?: Array<{ id: string; nameAr: string; usedQty: number; chargedUnitPrice: number; lineTotal: number }>;
+  usedParts?: Array<{
+    id: string;
+    nameAr: string;
+    usedQty: number;
+    chargedUnitPrice: number;
+    lineTotal: number;
+  }>;
   serviceLines?: Array<{ descriptionAr: string; laborCharge: number }>;
   invoiceCode: string | null;
   invoiceTotal: number | null;
@@ -130,7 +136,11 @@ export function MaintenanceQueueScreen(): React.JSX.Element {
       });
     },
     onError: (err: Error) => {
-      pushToast({ title: 'تعذر إصدار فاتورة الصيانة', description: err.message, variant: 'danger' });
+      pushToast({
+        title: 'تعذر إصدار فاتورة الصيانة',
+        description: err.message,
+        variant: 'danger',
+      });
     },
   });
 
@@ -185,8 +195,17 @@ export function MaintenanceQueueScreen(): React.JSX.Element {
         </span>
       ),
     },
-    { key: 'customer', header: 'العميل', cell: (r) => <span className="font-bold">{r.customerName}</span> },
-    { key: 'device', header: 'الجهاز', cell: (r) => r.deviceBrandModel ? `${r.deviceTypeAr} (${r.deviceBrandModel})` : r.deviceTypeAr },
+    {
+      key: 'customer',
+      header: 'العميل',
+      cell: (r) => <span className="font-bold">{r.customerName}</span>,
+    },
+    {
+      key: 'device',
+      header: 'الجهاز',
+      cell: (r) =>
+        r.deviceBrandModel ? `${r.deviceTypeAr} (${r.deviceBrandModel})` : r.deviceTypeAr,
+    },
     {
       key: 'status',
       header: 'الحالة (قابلة للتحديث)',
@@ -205,7 +224,12 @@ export function MaintenanceQueueScreen(): React.JSX.Element {
       key: 'inv',
       header: 'الفاتورة',
       align: 'center',
-      cell: (r) => r.invoiceCode ? <Badge variant="success">{r.invoiceCode}</Badge> : <span className="text-xs text-muted-foreground">لم تصدر بعد</span>,
+      cell: (r) =>
+        r.invoiceCode ? (
+          <Badge variant="success">{r.invoiceCode}</Badge>
+        ) : (
+          <span className="text-xs text-muted-foreground">لم تصدر بعد</span>
+        ),
     },
     {
       key: 'manage',
@@ -225,208 +249,208 @@ export function MaintenanceQueueScreen(): React.JSX.Element {
 
   return (
     <div className="space-y-6">
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2.5">
-          <Wrench className="h-6 w-6 text-primary" />
-          <span>طلبات الصيانة بالورشة</span>
-        </CardTitle>
-        <CardDescription>
-          أجهزة العملاء ليست مخزوناً للبيع. تُخصم قطع الغيار عند استخدامها الفعلي فقط ولا تُخصم مرة
-          أخرى عند إصدار الفاتورة (ERP-29).
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        {!token ? (
-          <EmptyState
-            icon={Wrench}
-            title="سجّل الدخول لعرض طلبات الصيانة"
-            description="تظهر هنا جميع أجهزة العملاء المفتوحة بالورشة."
-          />
-        ) : ordersQuery.isLoading ? (
-          <LoadingState label="جارٍ تحميل طلبات الصيانة..." />
-        ) : ordersQuery.isError ? (
-          <ErrorState
-            title="تعذر تحميل طلبات الصيانة"
-            message="تأكد من تشغيل PostgreSQL والاتصال بالخادم المحلي."
-            onRetry={() => void ordersQuery.refetch()}
-          />
-        ) : ordersQuery.data && ordersQuery.data.length > 0 ? (
-          <DataTable columns={columns} data={ordersQuery.data} rowKey={(r) => r.id} />
-        ) : (
-          <EmptyState
-            icon={Wrench}
-            title="لا توجد طلبات صيانة مفتوحة حالياً"
-            description="استخدم تبويب استلام جهاز للصيانة لإصدار إيصال العميل وملصق تعريف الجهاز (MNT-)."
-          />
-        )}
-      </CardContent>
-    </Card>
-
-    {selectedOrder ? (
       <Card>
         <CardHeader>
-          <CardTitle>
-            إدارة قطع الغيار والمصنعية — {selectedOrder.code} ({selectedOrder.customerName})
+          <CardTitle className="flex items-center gap-2.5">
+            <Wrench className="h-6 w-6 text-primary" />
+            <span>طلبات الصيانة بالورشة</span>
           </CardTitle>
           <CardDescription>
-            اختر أي قطعة غيار مستخدمة فعلياً لصرفها من المخزون وإضافتها للفاتورة، ثم حدد مصنعية
-            الفني وأصدر الفاتورة (بدون خصم مزدوج ERP-29).
+            أجهزة العملاء ليست مخزوناً للبيع. تُخصم قطع الغيار عند استخدامها الفعلي فقط ولا تُخصم مرة
+            أخرى عند إصدار الفاتورة (ERP-29).
           </CardDescription>
         </CardHeader>
-        <CardContent className="space-y-6">
-          <div className="grid grid-cols-1 gap-4 rounded-xl border border-border bg-background p-4 md:grid-cols-4">
-            <FormField id="mp-prod" label="قطعة غيار من المخزون">
-              <Select
-                id="mp-prod"
-                value={partProductId}
-                onChange={(e) => {
-                  setPartProductId(e.target.value);
-                  const found = (productsQuery.data ?? []).find((p) => p.id === e.target.value);
-                  if (found) setPartPrice(String(found.retailPrice));
-                }}
-                options={[
-                  { value: '', label: 'اختر قطعة غيار...' },
-                  ...(productsQuery.data ?? []).map((p) => ({
-                    value: p.id,
-                    label: `${p.nameAr} (متاح: ${p.availableQty})`,
-                  })),
-                ]}
-              />
-            </FormField>
-            <FormField id="mp-qty" label="الكمية المستخدمة">
-              <Input
-                id="mp-qty"
-                type="number"
-                min={0.001}
-                step="any"
-                value={partQty}
-                onChange={(e) => setPartQty(e.target.value)}
-              />
-            </FormField>
-            <FormField id="mp-price" label="سعر البيع للعميل (ج.م)">
-              <Input
-                id="mp-price"
-                type="number"
-                min={0}
-                step="0.01"
-                value={partPrice}
-                onChange={(e) => setPartPrice(e.target.value)}
-              />
-            </FormField>
-            <div className="flex items-end">
-              <Button
-                size="lg"
-                variant="outline"
-                className="w-full"
-                disabled={!partProductId || issuePartMutation.isPending}
-                onClick={() => issuePartMutation.mutate()}
-              >
-                {issuePartMutation.isPending ? 'جارٍ الصرف...' : 'صرف قطعة غيار'}
-              </Button>
-            </div>
-          </div>
-
-          {(selectedOrder.usedParts ?? []).length > 0 ? (
-            <div className="space-y-1.5 rounded-lg border border-border p-3 text-sm">
-              <div className="font-bold">القطع المصروفة فعلياً:</div>
-              {(selectedOrder.usedParts ?? []).map((p) => (
-                <div key={p.id} className="flex justify-between">
-                  <span>
-                    {p.nameAr} × {p.usedQty}
-                  </span>
-                  <span className="font-semibold tabular-nums">{p.lineTotal} ج.م</span>
-                </div>
-              ))}
-            </div>
-          ) : null}
-
-          <div className="grid grid-cols-1 gap-4 rounded-xl border border-border bg-background p-4 md:grid-cols-3">
-            <FormField id="mnt-labor-desc" label="وصف المصنعية">
-              <Input
-                id="mnt-labor-desc"
-                value={laborDesc}
-                onChange={(e) => setLaborDesc(e.target.value)}
-              />
-            </FormField>
-            <FormField id="mnt-labor-amt" label="قيمة المصنعية للفني (ج.م)">
-              <Input
-                id="mnt-labor-amt"
-                type="number"
-                min={0}
-                step="0.01"
-                value={laborCharge}
-                onChange={(e) => setLaborCharge(e.target.value)}
-                placeholder="0.00"
-              />
-            </FormField>
-            <div className="flex items-end">
-              <Button
-                size="lg"
-                className="w-full"
-                disabled={invoiceMutation.isPending}
-                onClick={() => invoiceMutation.mutate()}
-              >
-                {selectedOrder.invoiceCode
-                  ? `عرض الفاتورة (${selectedOrder.invoiceCode})`
-                  : invoiceMutation.isPending
-                    ? 'جارٍ الإصدار...'
-                    : 'إصدار فاتورة الصيانة'}
-              </Button>
-            </div>
-          </div>
-
-          {selectedOrder.invoiceCode ? (
-            <div className="flex flex-col items-center gap-3 rounded-xl border border-border bg-background p-4">
-              <ThermalPreviewFrame title={`فاتورة صيانة — ${selectedOrder.invoiceCode}`}>
-                <div className="space-y-1.5 text-right text-xs">
-                  <div className="flex justify-between">
-                    <span className="font-bold">رقم الصيانة:</span>
-                    <span dir="ltr">{selectedOrder.code}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="font-bold">رقم الفاتورة:</span>
-                    <span dir="ltr">{selectedOrder.invoiceCode}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="font-bold">العميل:</span>
-                    <span>{selectedOrder.customerName}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="font-bold">الجهاز:</span>
-                    <span>{selectedOrder.deviceTypeAr}</span>
-                  </div>
-                  <div className="my-2 border-t border-dashed border-slate-400" />
-                  {(selectedOrder.usedParts ?? []).map((p) => (
-                    <div key={p.id} className="flex justify-between">
-                      <span>
-                        {p.nameAr} × {p.usedQty}
-                      </span>
-                      <span>{p.lineTotal} ج.م</span>
-                    </div>
-                  ))}
-                  {(selectedOrder.serviceLines ?? []).map((s, idx) => (
-                    <div key={idx} className="flex justify-between">
-                      <span>{s.descriptionAr}</span>
-                      <span>{s.laborCharge} ج.م</span>
-                    </div>
-                  ))}
-                  <div className="my-2 border-t border-dashed border-slate-400" />
-                  <div className="flex justify-between text-sm font-bold">
-                    <span>الإجمالي:</span>
-                    <span>{selectedOrder.invoiceTotal ?? 0} ج.م</span>
-                  </div>
-                </div>
-              </ThermalPreviewFrame>
-              <Button size="lg" onClick={() => window.print()}>
-                <Printer className="h-5 w-5" />
-                <span>طباعة فاتورة الصيانة (80mm)</span>
-              </Button>
-            </div>
-          ) : null}
+        <CardContent>
+          {!token ? (
+            <EmptyState
+              icon={Wrench}
+              title="سجّل الدخول لعرض طلبات الصيانة"
+              description="تظهر هنا جميع أجهزة العملاء المفتوحة بالورشة."
+            />
+          ) : ordersQuery.isLoading ? (
+            <LoadingState label="جارٍ تحميل طلبات الصيانة..." />
+          ) : ordersQuery.isError ? (
+            <ErrorState
+              title="تعذر تحميل طلبات الصيانة"
+              message="تأكد من تشغيل PostgreSQL والاتصال بالخادم المحلي."
+              onRetry={() => void ordersQuery.refetch()}
+            />
+          ) : ordersQuery.data && ordersQuery.data.length > 0 ? (
+            <DataTable columns={columns} data={ordersQuery.data} rowKey={(r) => r.id} />
+          ) : (
+            <EmptyState
+              icon={Wrench}
+              title="لا توجد طلبات صيانة مفتوحة حالياً"
+              description="استخدم تبويب استلام جهاز للصيانة لإصدار إيصال العميل وملصق تعريف الجهاز (MNT-)."
+            />
+          )}
         </CardContent>
       </Card>
-    ) : null}
+
+      {selectedOrder ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>
+              إدارة قطع الغيار والمصنعية — {selectedOrder.code} ({selectedOrder.customerName})
+            </CardTitle>
+            <CardDescription>
+              اختر أي قطعة غيار مستخدمة فعلياً لصرفها من المخزون وإضافتها للفاتورة، ثم حدد مصنعية
+              الفني وأصدر الفاتورة (بدون خصم مزدوج ERP-29).
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-6">
+            <div className="grid grid-cols-1 gap-4 rounded-xl border border-border bg-background p-4 md:grid-cols-4">
+              <FormField id="mp-prod" label="قطعة غيار من المخزون">
+                <Select
+                  id="mp-prod"
+                  value={partProductId}
+                  onChange={(e) => {
+                    setPartProductId(e.target.value);
+                    const found = (productsQuery.data ?? []).find((p) => p.id === e.target.value);
+                    if (found) setPartPrice(String(found.retailPrice));
+                  }}
+                  options={[
+                    { value: '', label: 'اختر قطعة غيار...' },
+                    ...(productsQuery.data ?? []).map((p) => ({
+                      value: p.id,
+                      label: `${p.nameAr} (متاح: ${p.availableQty})`,
+                    })),
+                  ]}
+                />
+              </FormField>
+              <FormField id="mp-qty" label="الكمية المستخدمة">
+                <Input
+                  id="mp-qty"
+                  type="number"
+                  min={0.001}
+                  step="any"
+                  value={partQty}
+                  onChange={(e) => setPartQty(e.target.value)}
+                />
+              </FormField>
+              <FormField id="mp-price" label="سعر البيع للعميل (ج.م)">
+                <Input
+                  id="mp-price"
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={partPrice}
+                  onChange={(e) => setPartPrice(e.target.value)}
+                />
+              </FormField>
+              <div className="flex items-end">
+                <Button
+                  size="lg"
+                  variant="outline"
+                  className="w-full"
+                  disabled={!partProductId || issuePartMutation.isPending}
+                  onClick={() => issuePartMutation.mutate()}
+                >
+                  {issuePartMutation.isPending ? 'جارٍ الصرف...' : 'صرف قطعة غيار'}
+                </Button>
+              </div>
+            </div>
+
+            {(selectedOrder.usedParts ?? []).length > 0 ? (
+              <div className="space-y-1.5 rounded-lg border border-border p-3 text-sm">
+                <div className="font-bold">القطع المصروفة فعلياً:</div>
+                {(selectedOrder.usedParts ?? []).map((p) => (
+                  <div key={p.id} className="flex justify-between">
+                    <span>
+                      {p.nameAr} × {p.usedQty}
+                    </span>
+                    <span className="font-semibold tabular-nums">{p.lineTotal} ج.م</span>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+
+            <div className="grid grid-cols-1 gap-4 rounded-xl border border-border bg-background p-4 md:grid-cols-3">
+              <FormField id="mnt-labor-desc" label="وصف المصنعية">
+                <Input
+                  id="mnt-labor-desc"
+                  value={laborDesc}
+                  onChange={(e) => setLaborDesc(e.target.value)}
+                />
+              </FormField>
+              <FormField id="mnt-labor-amt" label="قيمة المصنعية للفني (ج.م)">
+                <Input
+                  id="mnt-labor-amt"
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={laborCharge}
+                  onChange={(e) => setLaborCharge(e.target.value)}
+                  placeholder="0.00"
+                />
+              </FormField>
+              <div className="flex items-end">
+                <Button
+                  size="lg"
+                  className="w-full"
+                  disabled={invoiceMutation.isPending}
+                  onClick={() => invoiceMutation.mutate()}
+                >
+                  {selectedOrder.invoiceCode
+                    ? `عرض الفاتورة (${selectedOrder.invoiceCode})`
+                    : invoiceMutation.isPending
+                      ? 'جارٍ الإصدار...'
+                      : 'إصدار فاتورة الصيانة'}
+                </Button>
+              </div>
+            </div>
+
+            {selectedOrder.invoiceCode ? (
+              <div className="flex flex-col items-center gap-3 rounded-xl border border-border bg-background p-4">
+                <ThermalPreviewFrame title={`فاتورة صيانة — ${selectedOrder.invoiceCode}`}>
+                  <div className="space-y-1.5 text-right text-xs">
+                    <div className="flex justify-between">
+                      <span className="font-bold">رقم الصيانة:</span>
+                      <span dir="ltr">{selectedOrder.code}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="font-bold">رقم الفاتورة:</span>
+                      <span dir="ltr">{selectedOrder.invoiceCode}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="font-bold">العميل:</span>
+                      <span>{selectedOrder.customerName}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="font-bold">الجهاز:</span>
+                      <span>{selectedOrder.deviceTypeAr}</span>
+                    </div>
+                    <div className="my-2 border-t border-dashed border-slate-400" />
+                    {(selectedOrder.usedParts ?? []).map((p) => (
+                      <div key={p.id} className="flex justify-between">
+                        <span>
+                          {p.nameAr} × {p.usedQty}
+                        </span>
+                        <span>{p.lineTotal} ج.م</span>
+                      </div>
+                    ))}
+                    {(selectedOrder.serviceLines ?? []).map((s, idx) => (
+                      <div key={idx} className="flex justify-between">
+                        <span>{s.descriptionAr}</span>
+                        <span>{s.laborCharge} ج.م</span>
+                      </div>
+                    ))}
+                    <div className="my-2 border-t border-dashed border-slate-400" />
+                    <div className="flex justify-between text-sm font-bold">
+                      <span>الإجمالي:</span>
+                      <span>{selectedOrder.invoiceTotal ?? 0} ج.م</span>
+                    </div>
+                  </div>
+                </ThermalPreviewFrame>
+                <Button size="lg" onClick={() => window.print()}>
+                  <Printer className="h-5 w-5" />
+                  <span>طباعة فاتورة الصيانة (80mm)</span>
+                </Button>
+              </div>
+            ) : null}
+          </CardContent>
+        </Card>
+      ) : null}
     </div>
   );
 }
