@@ -3,7 +3,7 @@ import {
   calculatePartialReturnReversal,
   InvalidReturnQuantityError,
 } from '../utils/returns-commissions-math.js';
-import { roundMoney, roundQty } from '../utils/inventory-math.js';
+import { roundMoney } from '../utils/inventory-math.js';
 import { getPrismaClient } from './database.service.js';
 import { DatabaseUnavailableError } from './identity.repository.js';
 import { nextDocumentCode } from './sequence.service.js';
@@ -209,16 +209,25 @@ export class PrismaReturnsRepository {
         },
       });
 
-      await tx.salesInvoiceLine.update({
-        where: { id: targetLine.id },
+      // R7: Optimistic concurrency guard + atomic increment on returnedQty
+      const lineUpdate = await tx.salesInvoiceLine.updateMany({
+        where: {
+          id: targetLine.id,
+          returnedQty: new Prisma.Decimal(alreadyReturnedQty.toFixed(3)),
+        },
         data: {
-          returnedQty: new Prisma.Decimal(
-            roundQty(alreadyReturnedQty + input.returnQty).toFixed(3),
-          ),
+          returnedQty: { increment: new Prisma.Decimal(input.returnQty.toFixed(3)) },
         },
       });
+      if (lineUpdate.count === 0) {
+        throw new ReturnsDomainError(
+          409,
+          'CONCURRENT_RETURN_CONFLICT',
+          'تم تسجيل مرتجع آخر على نفس البند في نفس اللحظة — يرجى إعادة المحاولة',
+        );
+      }
 
-      // R1: Reduce remaining debt FIRST, refund ONLY excess in cash, and decrement invoice.paidAmount accordingly
+      // R1 & R7: Reduce remaining debt FIRST, refund ONLY excess in cash, using atomic decrements
       const settlement = calculateReturnSettlement({
         refundCustomerAmt: reversal.refundCustomerAmt,
         currentPaid: toNum(invoice.paidAmount),
@@ -228,8 +237,20 @@ export class PrismaReturnsRepository {
         await tx.salesInvoice.update({
           where: { id: invoice.id },
           data: {
-            remainingAmount: new Prisma.Decimal(settlement.nextRemaining.toFixed(2)),
-            paidAmount: new Prisma.Decimal(settlement.nextPaid.toFixed(2)),
+            ...(settlement.debtReduction > 0
+              ? {
+                  remainingAmount: {
+                    decrement: new Prisma.Decimal(settlement.debtReduction.toFixed(2)),
+                  },
+                }
+              : {}),
+            ...(settlement.cashRefundAmount > 0
+              ? {
+                  paidAmount: {
+                    decrement: new Prisma.Decimal(settlement.cashRefundAmount.toFixed(2)),
+                  },
+                }
+              : {}),
           },
         });
       }

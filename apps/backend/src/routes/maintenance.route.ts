@@ -308,7 +308,10 @@ export function createMaintenanceRouter(
       return;
     }
     try {
-      const result = await store.issueActualPart(id, parsed.data);
+      const result = await store.issueActualPart(id, {
+        ...parsed.data,
+        actorId: req.authUser?.userId ?? null,
+      } as Parameters<typeof store.issueActualPart>[1]);
       if (!result) {
         res.status(404).json({ code: 'ORDER_NOT_FOUND', messageAr: 'طلب الصيانة غير موجود' });
         return;

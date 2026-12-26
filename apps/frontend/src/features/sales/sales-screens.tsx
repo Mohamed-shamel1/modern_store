@@ -462,6 +462,11 @@ export function PosScreen(): React.JSX.Element {
                     onChange={(e) => setPaidAmountInput(e.target.value)}
                     placeholder={isCredit ? '0.00' : String(subtotal)}
                   />
+                  {paidAmountInput !== '' && Number(paidAmountInput) > subtotal ? (
+                    <p className="mt-1 text-xs font-bold text-emerald-600 dark:text-emerald-400">
+                      الباقي للعميل: {formatCurrencyEgp(Number(paidAmountInput) - subtotal)}
+                    </p>
+                  ) : null}
                 </FormField>
                 <div className="text-left">
                   <div className="text-sm text-muted-foreground">إجمالي الفاتورة</div>

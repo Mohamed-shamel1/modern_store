@@ -677,11 +677,7 @@ export class PrismaSalesRepository {
       include: {
         salesInvoices: {
           where: { status: 'CONFIRMED' },
-          select: { customerPayable: true, paidAmount: true },
-        },
-        treasuryTxs: {
-          where: { txType: 'CUSTOMER_COLLECTION' },
-          select: { amount: true },
+          select: { customerPayable: true, remainingAmount: true },
         },
       },
     });
@@ -690,8 +686,10 @@ export class PrismaSalesRepository {
       const totalSales = roundMoney(
         row.salesInvoices.reduce((sum, inv) => sum + toNum(inv.customerPayable), 0),
       );
-      const paidAtInvoice = row.salesInvoices.reduce((sum, inv) => sum + toNum(inv.paidAmount), 0);
-      const standaloneCollections = row.treasuryTxs.reduce((sum, tx) => sum + toNum(tx.amount), 0);
+      // R6: Derive customer debt strictly from sum(remainingAmount) maintained atomically on invoices
+      const remainingDebt = roundMoney(
+        row.salesInvoices.reduce((sum, inv) => sum + Math.max(0, toNum(inv.remainingAmount)), 0),
+      );
       return {
         id: row.id,
         name: row.name,
@@ -700,7 +698,7 @@ export class PrismaSalesRepository {
         notes: row.notes,
         invoiceCount: row.salesInvoices.length,
         totalSales,
-        remainingDebt: roundMoney(Math.max(0, totalSales - paidAtInvoice - standaloneCollections)),
+        remainingDebt,
       };
     });
   }

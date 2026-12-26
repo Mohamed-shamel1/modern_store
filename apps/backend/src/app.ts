@@ -21,6 +21,7 @@ import { createSettingsRouter } from './routes/settings.route.js';
 import { createTreasuryRouter, type TreasuryServicePort } from './routes/treasury.route.js';
 import { createInventoryRouter, type InventoryServicePort } from './routes/inventory.route.js';
 import { createSalesRouter, type SalesServicePort } from './routes/sales.route.js';
+import { translatePrismaError } from './utils/prisma-errors.js';
 import { type CatalogRepository, PrismaCatalogRepository } from './services/catalog.repository.js';
 import {
   type IdentityRepository,
@@ -120,6 +121,14 @@ export function createApp(options?: CreateAppOptions): Express {
         res.status(400).json({
           code: 'INVALID_JSON',
           messageAr: 'صيغة البيانات المرسلة غير صحيحة',
+        });
+        return;
+      }
+      const translated = translatePrismaError(err);
+      if (translated) {
+        res.status(translated.status).json({
+          code: translated.code,
+          messageAr: translated.messageAr,
         });
         return;
       }

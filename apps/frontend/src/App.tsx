@@ -68,11 +68,17 @@ async function fetchLocalSystemHealth(): Promise<SystemHealthResponse> {
   const apiUrl =
     import.meta.env.VITE_LOCAL_API_URL ||
     `http://${APP_METADATA.defaultApiHost}:${APP_METADATA.defaultApiPort}${APP_METADATA.apiBasePath}`;
-  const response = await fetch(`${apiUrl}/health`);
-  if (!response.ok) {
-    throw new Error(`HTTP_${response.status}`);
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 5000);
+  try {
+    const response = await fetch(`${apiUrl}/health`, { signal: controller.signal });
+    if (!response.ok) {
+      throw new Error(`HTTP_${response.status}`);
+    }
+    return (await response.json()) as SystemHealthResponse;
+  } finally {
+    clearTimeout(timeoutId);
   }
-  return (await response.json()) as SystemHealthResponse;
 }
 
 export function App(): React.JSX.Element {
