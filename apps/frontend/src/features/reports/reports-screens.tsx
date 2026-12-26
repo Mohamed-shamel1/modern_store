@@ -142,6 +142,72 @@ export function StocktakingScreen(): React.JSX.Element {
     },
   });
 
+  const approveBatchMutation = useMutation({
+    mutationFn: (batchLocation: string) => {
+      const locItems = rows
+        .filter((r) => r.locationCode === batchLocation)
+        .map((r) => ({
+          productId: r.productId,
+          productNameAr: r.productNameAr,
+          countedQty: counts[`${r.productId}-${r.locationCode}`] ?? r.onHandQty,
+        }));
+      return apiRequest<{
+        approved: boolean;
+        sessionCode: string;
+        itemCount: number;
+        items: Array<{
+          productId: string;
+          productNameAr: string;
+          balanceBefore: number;
+          balanceAfter: number;
+          varianceQty: number;
+        }>;
+      }>('/reports/stocktake/approve-batch', {
+        method: 'POST',
+        token,
+        body: JSON.stringify({
+          locationCode: batchLocation,
+          reasonAr,
+          items: locItems,
+        }),
+      });
+    },
+    onSuccess: (data, batchLocation) => {
+      const at = new Date().toISOString();
+      const entries: ApprovedAdjustmentLog[] = data.items.map((item) => ({
+        id: `${data.sessionCode}-${item.productId}`,
+        productNameAr: item.productNameAr,
+        locationCode: batchLocation,
+        beforeQty: item.balanceBefore,
+        afterQty: item.balanceAfter,
+        varianceQty: item.varianceQty,
+        reasonAr,
+        at,
+      }));
+      setImpactLog((prev) => [...entries, ...prev]);
+      void queryClient.invalidateQueries({ queryKey: ['inventory-balances'] });
+      void queryClient.invalidateQueries({ queryKey: ['catalog-products'] });
+      pushToast({
+        title: `تم اعتماد جلسة الجرد ${data.sessionCode}`,
+        description: `تم حفظ ${data.itemCount} صنف في جلسة جرد واحدة.`,
+        variant: 'success',
+        impacts: [
+          {
+            area: 'جلسة الجرد',
+            detail: `كود موحّد ${data.sessionCode} في ${LOCATION_LABELS[batchLocation] ?? batchLocation}`,
+          },
+          {
+            area: 'المخزون',
+            detail: 'تم تحديث كل الأرصدة ذات الفرق ذرياً مع فحص عدم وجود حركات متزامنة',
+          },
+        ],
+      });
+    },
+    onError: (err: Error) => {
+      pushToast({ title: 'تعذر اعتماد جلسة الجرد', description: err.message, variant: 'danger' });
+    },
+  });
+
   const columns: DataTableColumn<StockBalanceForCount>[] = [
     {
       key: 'name',
@@ -253,16 +319,32 @@ export function StocktakingScreen(): React.JSX.Element {
             </div>
           </div>
 
-          <div className="max-w-md space-y-1">
-            <label htmlFor="stk-reason" className="text-sm font-semibold">
-              سبب تسوية الجرد
-            </label>
-            <Input
-              id="stk-reason"
-              value={reasonAr}
-              onChange={(e) => setReasonAr(e.target.value)}
-              placeholder="مثال: مطابقة جرد فعلي / تالف / خطأ عد"
-            />
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div className="w-full max-w-md space-y-1">
+              <label htmlFor="stk-reason" className="text-sm font-semibold">
+                سبب تسوية الجرد
+              </label>
+              <Input
+                id="stk-reason"
+                value={reasonAr}
+                onChange={(e) => setReasonAr(e.target.value)}
+                placeholder="مثال: مطابقة جرد فعلي / تالف / خطأ عد"
+              />
+            </div>
+            {rows.length > 0 && token ? (
+              <Button
+                size="lg"
+                disabled={approveBatchMutation.isPending}
+                onClick={() => approveBatchMutation.mutate(rows[0]!.locationCode)}
+              >
+                <CheckCircle2 className="h-5 w-5" />
+                <span>
+                  {approveBatchMutation.isPending
+                    ? 'جارٍ اعتماد الجلسة...'
+                    : `اعتماد كل الأصناف في جلسة واحدة (${rows.length})`}
+                </span>
+              </Button>
+            ) : null}
           </div>
           {!token ? (
             <EmptyState

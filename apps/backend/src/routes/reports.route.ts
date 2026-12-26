@@ -43,6 +43,20 @@ const approveStocktakeSchema = z.object({
   reasonAr: z.string().trim().min(2, 'سبب فرق الجرد مطلوب'),
 });
 
+const approveStocktakeBatchSchema = z.object({
+  locationCode: z.string().trim().min(1).default('SHOWROOM'),
+  reasonAr: z.string().trim().min(2, 'سبب فرق الجرد مطلوب'),
+  items: z
+    .array(
+      z.object({
+        productId: z.string().uuid(),
+        productNameAr: z.string().min(1),
+        countedQty: z.number().min(0),
+      }),
+    )
+    .min(1, 'يجب إدخال صنف واحد على الأقل للجرد'),
+});
+
 const profitSummarySchema = z.object({
   netBaseRevenue: z.number().min(0),
   cogsFrozenIssueCost: z.number().min(0),
@@ -249,6 +263,197 @@ export function createReportsRouter(sessions: SessionStore): Router {
       res.status(500).json({
         code: 'INTERNAL_ERROR',
         messageAr: 'تعذر حفظ اعتماد الجرد في قاعدة البيانات',
+      });
+    }
+  });
+
+  // F3: Approve an entire multi-item stocktake count inside ONE StocktakeSession
+  router.post('/stocktake/approve-batch', async (req: AuthenticatedRequest, res) => {
+    const parsed = approveStocktakeBatchSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        code: 'VALIDATION_ERROR',
+        messageAr: parsed.error.issues[0]?.message ?? 'بيانات اعتماد جلسة الجرد غير صحيحة',
+      });
+      return;
+    }
+
+    const prisma = getPrismaClient();
+    if (!prisma) {
+      res.status(503).json({
+        code: 'DATABASE_UNAVAILABLE',
+        messageAr: 'قاعدة البيانات المحلية غير متصلة حالياً',
+      });
+      return;
+    }
+
+    try {
+      const result = await prisma.$transaction(async (tx) => {
+        const location =
+          (await tx.location.findUnique({ where: { code: parsed.data.locationCode } })) ??
+          (await tx.location.findFirst({ where: { isDefault: true } })) ??
+          (await tx.location.findFirst());
+        if (!location) {
+          return {
+            error: {
+              status: 400,
+              code: 'LOCATION_NOT_FOUND',
+              messageAr: 'الموقع المخزني غير موجود',
+            },
+          };
+        }
+
+        const now = new Date();
+        const sessionCode = await nextDocumentCode(tx, 'STK', 6);
+        const results: Array<{
+          productId: string;
+          productNameAr: string;
+          balanceBefore: number;
+          balanceAfter: number;
+          varianceQty: number;
+        }> = [];
+
+        const session = await tx.stocktakeSession.create({
+          data: {
+            code: sessionCode,
+            locationId: location.id,
+            status: 'APPROVED',
+            notes: parsed.data.reasonAr,
+            createdById: req.authUser?.userId ?? null,
+            approvedAt: now,
+          },
+        });
+
+        for (const item of parsed.data.items) {
+          const product = await tx.product.findUnique({ where: { id: item.productId } });
+          if (!product) continue;
+
+          const existingBalance = await tx.stockBalance.findUnique({
+            where: {
+              productId_locationId: {
+                productId: product.id,
+                locationId: location.id,
+              },
+            },
+          });
+
+          const balanceBefore = existingBalance ? Number(existingBalance.onHandQty) : 0;
+          const varianceQty = roundQty(item.countedQty - balanceBefore);
+
+          await tx.stocktakeItem.create({
+            data: {
+              sessionId: session.id,
+              productId: product.id,
+              expectedQty: new Prisma.Decimal(balanceBefore.toFixed(3)),
+              countedQty: new Prisma.Decimal(item.countedQty.toFixed(3)),
+              varianceQty: new Prisma.Decimal(varianceQty.toFixed(3)),
+              snapshotLastMovementAt: existingBalance?.lastMovementAt ?? null,
+              reasonAr: parsed.data.reasonAr,
+            },
+          });
+
+          if (varianceQty !== 0) {
+            let balanceAfterDecimal: Prisma.Decimal;
+            if (existingBalance) {
+              // Optimistic concurrency guard: fail if another movement occurred since read
+              const guardUpdate = await tx.stockBalance.updateMany({
+                where: {
+                  id: existingBalance.id,
+                  lastMovementAt: existingBalance.lastMovementAt,
+                },
+                data: {
+                  onHandQty: { increment: new Prisma.Decimal(varianceQty.toFixed(3)) },
+                  lastMovementAt: now,
+                },
+              });
+              if (guardUpdate.count === 0) {
+                throw new Error(`STALE_STOCKTAKE:${product.nameAr}`);
+              }
+              const refreshed = await tx.stockBalance.findUniqueOrThrow({
+                where: { id: existingBalance.id },
+              });
+              balanceAfterDecimal = refreshed.onHandQty;
+            } else {
+              const created = await tx.stockBalance.create({
+                data: {
+                  productId: product.id,
+                  locationId: location.id,
+                  onHandQty: new Prisma.Decimal(item.countedQty.toFixed(3)),
+                  reservedQty: new Prisma.Decimal(0),
+                  lastMovementAt: now,
+                },
+              });
+              balanceAfterDecimal = created.onHandQty;
+            }
+
+            const unitCost = Number(product.movingAvgCost);
+            await tx.stockMovement.create({
+              data: {
+                productId: product.id,
+                locationId: location.id,
+                movementType: 'STOCKTAKE_ADJUSTMENT',
+                qtyDelta: new Prisma.Decimal(varianceQty.toFixed(3)),
+                balanceAfter: balanceAfterDecimal,
+                unitCost: new Prisma.Decimal(unitCost.toFixed(2)),
+                totalCost: new Prisma.Decimal(
+                  roundMoney(Math.abs(varianceQty) * unitCost).toFixed(2),
+                ),
+                referenceType: 'STOCKTAKE',
+                referenceId: session.id,
+                referenceCode: sessionCode,
+                actorId: req.authUser?.userId ?? null,
+                reasonAr: parsed.data.reasonAr,
+              },
+            });
+          }
+
+          results.push({
+            productId: product.id,
+            productNameAr: product.nameAr,
+            balanceBefore,
+            balanceAfter: roundQty(balanceBefore + varianceQty),
+            varianceQty,
+          });
+        }
+
+        return {
+          approved: true,
+          persisted: true,
+          sessionCode,
+          itemCount: results.length,
+          items: results,
+          reasonAr: parsed.data.reasonAr,
+        };
+      });
+
+      if ('error' in result && result.error) {
+        res.status(result.error.status).json({
+          code: result.error.code,
+          messageAr: result.error.messageAr,
+        });
+        return;
+      }
+
+      res.status(200).json(result);
+    } catch (error) {
+      if (error instanceof Error && error.message.startsWith('STALE_STOCKTAKE:')) {
+        const name = error.message.replace('STALE_STOCKTAKE:', '');
+        res.status(409).json({
+          code: 'STALE_STOCKTAKE_CONFLICT',
+          messageAr: `تعذر اعتماد الجرد للصنف "${name}" لحدوث حركة مخزون متزامنة — يرجى التحديث وإعادة المحاولة`,
+        });
+        return;
+      }
+      if (error instanceof DatabaseUnavailableError) {
+        res.status(503).json({
+          code: 'DATABASE_UNAVAILABLE',
+          messageAr: 'قاعدة البيانات المحلية غير متصلة حالياً',
+        });
+        return;
+      }
+      res.status(500).json({
+        code: 'INTERNAL_ERROR',
+        messageAr: 'تعذر حفظ جلسة الجرد في قاعدة البيانات',
       });
     }
   });
