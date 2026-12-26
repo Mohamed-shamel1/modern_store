@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { createAuthMiddleware } from '../middleware/auth.middleware.js';
 import { getPrismaClient } from '../services/database.service.js';
 import { DatabaseUnavailableError, type SessionStore } from '../services/identity.repository.js';
+import { PrismaSettingsAndReportsRepository } from '../services/reports.repository.js';
 import { roundMoney, roundQty } from '../utils/inventory-math.js';
 
 /**
@@ -99,6 +100,28 @@ export function createReportsRouter(sessions: SessionStore): Router {
       varianceQty,
       reasonAr: parsed.data.reasonAr,
     });
+  });
+
+  router.get('/dashboard-analytics', async (req, res) => {
+    const rawDays = Number(req.query.days);
+    const days = rawDays === 7 || rawDays === 90 ? rawDays : 30;
+    try {
+      const analyticsRepo = new PrismaSettingsAndReportsRepository();
+      const analytics = await analyticsRepo.getDashboardAnalytics(days);
+      res.status(200).json({ analytics });
+    } catch (error) {
+      if (error instanceof DatabaseUnavailableError) {
+        res.status(503).json({
+          code: 'DATABASE_UNAVAILABLE',
+          messageAr: 'قاعدة البيانات المحلية غير متصلة حالياً',
+        });
+        return;
+      }
+      res.status(500).json({
+        code: 'INTERNAL_ERROR',
+        messageAr: 'تعذر تحميل تحليلات لوحة التحكم',
+      });
+    }
   });
 
   router.get('/live-profit', async (req, res) => {

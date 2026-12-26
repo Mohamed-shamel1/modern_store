@@ -46,6 +46,17 @@ export function ToastContainer(): React.JSX.Element | null {
               {toast.description ? (
                 <p className="mt-0.5 text-sm leading-relaxed opacity-90">{toast.description}</p>
               ) : null}
+              {toast.impacts && toast.impacts.length > 0 ? (
+                <div className="mt-2 space-y-1 rounded-lg border border-current/20 bg-black/20 p-2 text-xs">
+                  <p className="font-bold opacity-95">الأثر المسجّل:</p>
+                  {toast.impacts.map((imp, idx) => (
+                    <div key={`${imp.area}-${idx}`} className="flex items-start gap-1.5">
+                      <span className="shrink-0 font-bold">• {imp.area}:</span>
+                      <span className="opacity-90">{imp.detail}</span>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
             </div>
             <button
               type="button"

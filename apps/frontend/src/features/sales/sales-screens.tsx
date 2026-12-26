@@ -1,18 +1,33 @@
 import * as React from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Printer, ReceiptText, ShoppingCart, Trash2, Users } from 'lucide-react';
+import {
+  Package,
+  Plus,
+  Printer,
+  ReceiptText,
+  Search,
+  ShoppingCart,
+  Tag,
+  Trash2,
+  Users,
+} from 'lucide-react';
 import type { ProductDto } from '@modern-store/shared-types';
 import { DataTable, type DataTableColumn } from '@/components/shared/data-table';
 import { FormField } from '@/components/shared/form-field';
-import { ThermalPreviewFrame } from '@/components/shared/print-preview-frames';
+import { NumberStepper } from '@/components/shared/number-stepper';
+import {
+  DeviceStickerLabel,
+  StandardThermalReceipt,
+} from '@/components/shared/print-preview-frames';
+import { StaffNameInput } from '@/components/shared/staff-name-input';
 import { EmptyState, ErrorState, LoadingState } from '@/components/shared/states';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
-import { Separator } from '@/components/ui/separator';
 import { apiRequest } from '@/lib/api-client';
+import { getProductImageBase64 } from '@/lib/product-images';
 import { formatCurrencyEgp } from '@/lib/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useToastStore } from '@/stores/toast.store';
@@ -31,19 +46,42 @@ interface CartLine {
  */
 export function PosScreen(): React.JSX.Element {
   const token = useAuthStore((state) => state.token);
+  const currentUser = useAuthStore((state) => state.user);
   const pushToast = useToastStore((state) => state.pushToast);
   const queryClient = useQueryClient();
 
   const [customerName, setCustomerName] = React.useState('');
   const [customerPhone, setCustomerPhone] = React.useState('');
+  const [operatorName, setOperatorName] = React.useState(currentUser?.displayNameAr ?? '');
   const [paymentMethod, setPaymentMethod] = React.useState<
     'CASH' | 'VODAFONE_CASH' | 'INSTAPAY' | 'CREDIT'
   >('CASH');
   const [paidAmountInput, setPaidAmountInput] = React.useState('');
-  const [selectedProductId, setSelectedProductId] = React.useState('');
+  const [productSearch, setProductSearch] = React.useState('');
+  const [categoryFilter, setCategoryFilter] = React.useState('ALL');
   const [cart, setCart] = React.useState<CartLine[]>([]);
-  const [lastReceiptText, setLastReceiptText] = React.useState<string | null>(null);
+  const [lastInvoiceMeta, setLastInvoiceMeta] = React.useState<{
+    code: string;
+    customerName: string;
+    paymentMethodLabel: string;
+    items: Array<{ name: string; qty: number; unitPrice: number; lineTotal: number }>;
+    totalAmount: number;
+    paidAmount: number;
+    remainingAmount: number;
+    operatorName: string;
+    createdAt: string;
+    firstProductCode?: string;
+    firstProductName?: string;
+  } | null>(null);
+  const [showStickerPreview, setShowStickerPreview] = React.useState(false);
   const isCredit = paymentMethod === 'CREDIT';
+
+  const paymentLabelMap: Record<'CASH' | 'VODAFONE_CASH' | 'INSTAPAY' | 'CREDIT', string> = {
+    CASH: 'نقدي',
+    VODAFONE_CASH: 'فودافون كاش',
+    INSTAPAY: 'إنستا باي',
+    CREDIT: 'آجل (فلوس عند العميل)',
+  };
 
   const productsQuery = useQuery({
     queryKey: ['catalog-products', token],
@@ -55,14 +93,35 @@ export function PosScreen(): React.JSX.Element {
   });
 
   const products = React.useMemo(() => productsQuery.data ?? [], [productsQuery.data]);
+  const categories = React.useMemo(() => {
+    const set = new Set<string>();
+    products.forEach((p) => {
+      if (p.categoryNameAr) set.add(p.categoryNameAr);
+    });
+    return Array.from(set);
+  }, [products]);
+
+  const visibleProducts = React.useMemo(() => {
+    const q = productSearch.trim().toLowerCase();
+    return products
+      .filter((p) => {
+        if (categoryFilter !== 'ALL' && p.categoryNameAr !== categoryFilter) return false;
+        if (!q) return true;
+        return (
+          p.nameAr.toLowerCase().includes(q) ||
+          (p.nameEn?.toLowerCase().includes(q) ?? false) ||
+          p.internalCode.toLowerCase().includes(q)
+        );
+      })
+      .slice(0, 60);
+  }, [products, productSearch, categoryFilter]);
+
   const subtotal = React.useMemo(
     () => cart.reduce((sum, line) => sum + line.qty * line.baseUnitPrice, 0),
     [cart],
   );
 
-  const addProductToCart = () => {
-    const product = products.find((p) => p.id === selectedProductId);
-    if (!product) return;
+  const addProductDirect = (product: ProductDto) => {
     setCart((prev) => {
       const existing = prev.find((l) => l.productId === product.id);
       if (existing) {
@@ -114,7 +173,32 @@ export function PosScreen(): React.JSX.Element {
       );
     },
     onSuccess: (data, confirmNow) => {
-      setLastReceiptText(data.invoice.customerReceiptText);
+      const computedPaid = isCredit
+        ? Number(paidAmountInput || 0)
+        : paidAmountInput !== ''
+          ? Number(paidAmountInput)
+          : subtotal;
+      const remaining = Math.max(0, subtotal - computedPaid);
+      const firstProduct = products.find((p) => p.id === cart[0]?.productId);
+
+      setLastInvoiceMeta({
+        code: data.invoice.code,
+        customerName: customerName.trim(),
+        paymentMethodLabel: paymentLabelMap[paymentMethod],
+        items: cart.map((l) => ({
+          name: l.descriptionAr,
+          qty: l.qty,
+          unitPrice: l.baseUnitPrice,
+          lineTotal: l.qty * l.baseUnitPrice,
+        })),
+        totalAmount: subtotal,
+        paidAmount: computedPaid,
+        remainingAmount: remaining,
+        operatorName: operatorName.trim() || currentUser?.displayNameAr || 'موظف المحل',
+        createdAt: new Date().toISOString(),
+        firstProductCode: firstProduct?.internalCode,
+        firstProductName: firstProduct?.nameAr,
+      });
       setCart([]);
       setPaidAmountInput('');
       void queryClient.invalidateQueries({ queryKey: ['sales-invoices'] });
@@ -126,9 +210,22 @@ export function PosScreen(): React.JSX.Element {
           ? `تم تأكيد الفاتورة ${data.invoice.code}`
           : `تم حفظ المسودة ${data.invoice.code}`,
         description: confirmNow
-          ? 'تم خصم المخزون وتحديث الحسابات بنجاح.'
+          ? 'تم تنفيذ العملية وتسجيلها بنجاح.'
           : 'يمكنك مراجعة المسودة لاحقاً قبل التأكيد.',
         variant: 'success',
+        impacts: confirmNow
+          ? [
+              { area: 'المخزون', detail: 'تم خصم الكميات المباعة وتسجيل حركة بيع لكل صنف' },
+              {
+                area: remaining > 0 ? 'حساب العميل (آجل)' : 'الخزينة',
+                detail:
+                  remaining > 0
+                    ? `تم تسجيل مديونية ${formatCurrencyEgp(remaining)} على ${customerName.trim()}`
+                    : `تم توريد ${formatCurrencyEgp(computedPaid)} إلى ${paymentLabelMap[paymentMethod]}`,
+              },
+              { area: 'الفواتير ومبيعات اليوم', detail: `أضيفت برقم تلقائي ${data.invoice.code}` },
+            ]
+          : [{ area: 'المسودات', detail: 'لم يُخصم مخزون أو أموال حتى يتم التأكيد' }],
       });
     },
     onError: (err: Error) => {
@@ -154,7 +251,7 @@ export function PosScreen(): React.JSX.Element {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-5">
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
             <FormField id="pos-customer" label="اسم العميل" required>
               <Input
                 id="pos-customer"
@@ -193,35 +290,133 @@ export function PosScreen(): React.JSX.Element {
                 ]}
               />
             </FormField>
+            <FormField id="pos-operator" label="القائم بالبيع / المستلم">
+              <StaffNameInput
+                id="pos-operator"
+                value={operatorName}
+                onChange={setOperatorName}
+                placeholder="اختر موظفاً أو اكتب الاسم..."
+              />
+            </FormField>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
-            <div className="md:col-span-3">
-              <Select
-                aria-label="اختر منتجاً لإضافته للسلة"
-                value={selectedProductId}
-                onChange={(e) => setSelectedProductId(e.target.value)}
-                options={[
-                  { value: '', label: 'اختر منتجاً أو قطعة غيار أو خدمة...' },
-                  ...products.map((p) => ({
-                    value: p.id,
-                    label: `${p.nameAr} — ${formatCurrencyEgp(p.retailPrice)}${
-                      p.productType === 'SERVICE' ? '' : ` (متاح: ${p.availableQty})`
-                    }`,
-                  })),
-                ]}
-              />
+          {/* Professional Searchable POS Product Picker (scales to 200+ items cleanly) */}
+          <div className="space-y-3 rounded-xl border border-border bg-muted/20 p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="relative min-w-[220px] flex-1">
+                <Search
+                  aria-hidden="true"
+                  className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                />
+                <Input
+                  aria-label="ابحث في الأصناف لإضافتها للسلة"
+                  value={productSearch}
+                  onChange={(e) => setProductSearch(e.target.value)}
+                  placeholder="ابحث بالاسم أو الكود لإضافة الصنف فوراً..."
+                  className="pr-10"
+                />
+              </div>
+              <span className="text-xs font-semibold text-muted-foreground">
+                عرض {visibleProducts.length} من {products.length} صنف
+              </span>
             </div>
-            <Button
-              type="button"
-              size="lg"
-              variant="outline"
-              disabled={!selectedProductId}
-              onClick={addProductToCart}
-            >
-              <Plus className="h-5 w-5" />
-              <span>إضافة للسلة</span>
-            </Button>
+
+            {categories.length > 0 ? (
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setCategoryFilter('ALL')}
+                  className={`rounded-full border px-3 py-1 text-xs font-bold transition-colors ${
+                    categoryFilter === 'ALL'
+                      ? 'border-primary bg-primary text-white'
+                      : 'border-border bg-background hover:bg-muted'
+                  }`}
+                >
+                  الكل
+                </button>
+                {categories.map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setCategoryFilter(cat)}
+                    className={`rounded-full border px-3 py-1 text-xs font-bold transition-colors ${
+                      categoryFilter === cat
+                        ? 'border-primary bg-primary text-white'
+                        : 'border-border bg-background hover:bg-muted'
+                    }`}
+                  >
+                    {cat}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+
+            {visibleProducts.length === 0 ? (
+              <p className="py-6 text-center text-sm text-muted-foreground">
+                لا توجد أصناف مطابقة للبحث.
+              </p>
+            ) : (
+              <div className="grid max-h-[300px] grid-cols-1 gap-2.5 overflow-y-auto pl-1 sm:grid-cols-2 lg:grid-cols-3">
+                {visibleProducts.map((product) => {
+                  const thumb =
+                    getProductImageBase64(product.id) ??
+                    getProductImageBase64(product.internalCode);
+                  const inCartQty = cart.find((c) => c.productId === product.id)?.qty ?? 0;
+                  return (
+                    <button
+                      key={product.id}
+                      type="button"
+                      onClick={() => addProductDirect(product)}
+                      className={`group flex items-center gap-2.5 rounded-xl border p-2.5 text-right transition-all hover:border-primary hover:bg-primary/5 ${
+                        inCartQty > 0
+                          ? 'border-primary bg-primary/10 ring-1 ring-primary/30'
+                          : 'border-border bg-background'
+                      }`}
+                    >
+                      {thumb ? (
+                        <img
+                          src={thumb}
+                          alt={product.nameAr}
+                          className="h-12 w-12 shrink-0 rounded-lg border border-border object-cover"
+                        />
+                      ) : (
+                        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-border bg-muted/40 text-muted-foreground">
+                          <Package className="h-5 w-5" />
+                        </div>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-sm font-bold">{product.nameAr}</div>
+                        <div className="flex items-center justify-between gap-1 text-[11px]">
+                          <span className="font-bold text-primary tabular-nums">
+                            {formatCurrencyEgp(product.retailPrice)}
+                          </span>
+                          {product.productType !== 'SERVICE' ? (
+                            <span
+                              className={
+                                product.availableQty <= product.minStockAlert
+                                  ? 'font-semibold text-amber-500'
+                                  : 'text-muted-foreground'
+                              }
+                            >
+                              متاح: {product.availableQty}
+                            </span>
+                          ) : (
+                            <span className="text-muted-foreground">خدمة</span>
+                          )}
+                        </div>
+                      </div>
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/15 text-primary transition-colors group-hover:bg-primary group-hover:text-white">
+                        {inCartQty > 0 ? (
+                          <span className="text-xs font-black">{inCartQty}</span>
+                        ) : (
+                          <Plus className="h-4 w-4" />
+                        )}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           {cart.length === 0 ? (
@@ -243,14 +438,12 @@ export function PosScreen(): React.JSX.Element {
                       {formatCurrencyEgp(line.baseUnitPrice)} / للوحدة
                     </div>
                   </div>
-                  <Input
-                    type="number"
+                  <NumberStepper
+                    size="sm"
+                    ariaLabel={`كمية ${line.descriptionAr}`}
                     min={1}
-                    step="1"
-                    className="w-24 text-center"
                     value={line.qty}
-                    onChange={(e) => {
-                      const nextQty = Math.max(1, Number(e.target.value) || 1);
+                    onChange={(nextQty) => {
                       setCart((prev) =>
                         prev.map((l) =>
                           l.productId === line.productId ? { ...l, qty: nextQty } : l,
@@ -326,40 +519,79 @@ export function PosScreen(): React.JSX.Element {
         </CardContent>
       </Card>
 
-      <ThermalPreviewFrame title="معاينة الإيصال الحراري للعميل (80mm)">
-        {lastReceiptText ? (
-          <pre className="whitespace-pre-wrap text-right font-sans text-xs leading-relaxed">
-            {lastReceiptText}
-          </pre>
+      <div className="space-y-4">
+        {lastInvoiceMeta ? (
+          <>
+            <div className="flex flex-wrap justify-center gap-2 print:hidden">
+              <Button
+                size="sm"
+                variant={!showStickerPreview ? 'default' : 'outline'}
+                onClick={() => setShowStickerPreview(false)}
+              >
+                <ReceiptText className="h-4 w-4" />
+                <span>فاتورة العميل (80mm)</span>
+              </Button>
+              <Button
+                size="sm"
+                variant={showStickerPreview ? 'default' : 'outline'}
+                onClick={() => setShowStickerPreview(true)}
+              >
+                <Tag className="h-4 w-4" />
+                <span>ملصق الجهاز المرتبط</span>
+              </Button>
+            </div>
+            {showStickerPreview ? (
+              <DeviceStickerLabel
+                productName={
+                  lastInvoiceMeta.firstProductName ?? lastInvoiceMeta.items[0]?.name ?? 'معدة'
+                }
+                productCode={lastInvoiceMeta.firstProductCode ?? lastInvoiceMeta.code}
+                invoiceCode={lastInvoiceMeta.code}
+                saleDate={lastInvoiceMeta.createdAt}
+              />
+            ) : (
+              <StandardThermalReceipt
+                docTitle="فاتورة مبيعات"
+                docCode={lastInvoiceMeta.code}
+                dateTime={lastInvoiceMeta.createdAt}
+                customerName={lastInvoiceMeta.customerName}
+                paymentMethodLabel={lastInvoiceMeta.paymentMethodLabel}
+                items={lastInvoiceMeta.items}
+                totalAmount={lastInvoiceMeta.totalAmount}
+                paidAmount={lastInvoiceMeta.paidAmount}
+                remainingAmount={lastInvoiceMeta.remainingAmount}
+                operatorName={lastInvoiceMeta.operatorName}
+                operatorLabel="البائع"
+              />
+            )}
+            <Button className="w-full print:hidden" onClick={() => window.print()}>
+              <Printer className="h-4 w-4" />
+              <span>{showStickerPreview ? 'طباعة ملصق الجهاز' : 'طباعة الإيصال'}</span>
+            </Button>
+          </>
         ) : (
-          <div className="space-y-1.5 text-right">
-            <div className="flex justify-between">
-              <span className="font-bold">العميل:</span>
-              <span>{customerName || '—'}</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="font-bold">طريقة الدفع:</span>
-              <span>
-                {paymentMethod === 'CASH'
-                  ? 'نقدي'
-                  : paymentMethod === 'VODAFONE_CASH'
-                    ? 'فودافون كاش'
-                    : paymentMethod === 'INSTAPAY'
-                      ? 'إنستا باي'
-                      : 'آجل'}
-              </span>
-            </div>
-            <div className="flex justify-between">
-              <span className="font-bold">الإجمالي:</span>
-              <span>{formatCurrencyEgp(subtotal)}</span>
-            </div>
-            <Separator className="my-2 border-dashed bg-slate-400" />
-            <p className="text-center text-xs text-slate-600">
-              تظهر هنا أسعار البيع النهائية للعميل فقط — بدون أي عمولات موظفين أو تكاليف شراء.
-            </p>
-          </div>
+          <StandardThermalReceipt
+            previewTitle="معاينة الإيصال الحراري القياسي (80mm)"
+            docTitle="فاتورة مبيعات (معاينة)"
+            docCode="INV-تلقائي"
+            customerName={customerName || '—'}
+            paymentMethodLabel={paymentLabelMap[paymentMethod]}
+            items={
+              cart.length > 0
+                ? cart.map((l) => ({
+                    name: l.descriptionAr,
+                    qty: l.qty,
+                    unitPrice: l.baseUnitPrice,
+                    lineTotal: l.qty * l.baseUnitPrice,
+                  }))
+                : [{ name: 'أضف أصنافاً للسلة للمعاينة', qty: 0, unitPrice: 0, lineTotal: 0 }]
+            }
+            totalAmount={subtotal}
+            operatorName={operatorName.trim() || currentUser?.displayNameAr || '—'}
+            operatorLabel="البائع"
+          />
         )}
-      </ThermalPreviewFrame>
+      </div>
     </div>
   );
 }
@@ -427,61 +659,58 @@ function InvoiceThermalPanel({
       void queryClient.invalidateQueries({ queryKey: ['customer-invoices'] });
       void queryClient.invalidateQueries({ queryKey: ['treasury-balances'] });
       onCollected(data.invoice);
-      pushToast({ title: data.messageAr, variant: 'success' });
+      pushToast({
+        title: data.messageAr,
+        variant: 'success',
+        impacts: [
+          {
+            area: 'حساب العميل',
+            detail: `المتبقي بعد التحصيل: ${formatCurrencyEgp(data.invoice.remainingAmount)}`,
+          },
+          {
+            area: 'الخزينة ومبيعات اليوم',
+            detail: `تم توريد دفعة ${formatCurrencyEgp(Number(collectAmt || 0))}`,
+          },
+        ],
+      });
     },
     onError: (err: Error) => {
       pushToast({ title: 'تعذر تحصيل الدفعة', description: err.message, variant: 'danger' });
     },
   });
 
+  const receiptItems = (invoice.totals.lines ?? []).map((l) => ({
+    name: l.descriptionAr,
+    qty: l.qty,
+    unitPrice: l.qty > 0 ? l.customerLineTotal / l.qty : l.customerLineTotal,
+    lineTotal: l.customerLineTotal,
+  }));
+
   return (
     <div className="space-y-4">
-      <ThermalPreviewFrame
-        title={`إيصال ${invoice.sourceType === 'MAINTENANCE' ? 'صيانة' : 'بيع'} — ${invoice.code}`}
-      >
-        {invoice.customerReceiptText ? (
-          <pre className="whitespace-pre-wrap text-right font-sans text-xs leading-relaxed">
-            {invoice.customerReceiptText}
-          </pre>
-        ) : (
-          <div className="space-y-1.5 text-right text-xs">
-            <div className="flex justify-between">
-              <span className="font-bold">الفاتورة:</span>
-              <span dir="ltr">{invoice.code}</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="font-bold">العميل:</span>
-              <span>{invoice.customerName}</span>
-            </div>
-            <Separator className="my-2 border-dashed bg-slate-400" />
-            {(invoice.totals.lines ?? []).map((l) => (
-              <div key={l.id} className="flex justify-between">
-                <span>
-                  {l.descriptionAr} × {l.qty}
-                </span>
-                <span>{formatCurrencyEgp(l.customerLineTotal)}</span>
-              </div>
-            ))}
-            <Separator className="my-2 border-dashed bg-slate-400" />
-            <div className="flex justify-between font-bold">
-              <span>الإجمالي:</span>
-              <span>{formatCurrencyEgp(invoice.totals.customerPayable)}</span>
-            </div>
-            <div className="flex justify-between">
-              <span>المدفوع:</span>
-              <span>{formatCurrencyEgp(invoice.paidAmount)}</span>
-            </div>
-            {invoice.remainingAmount > 0 ? (
-              <div className="flex justify-between font-bold">
-                <span>المتبقي:</span>
-                <span>{formatCurrencyEgp(invoice.remainingAmount)}</span>
-              </div>
-            ) : null}
-          </div>
-        )}
-      </ThermalPreviewFrame>
+      <StandardThermalReceipt
+        previewTitle={`إيصال ${invoice.sourceType === 'MAINTENANCE' ? 'صيانة' : 'بيع'} — ${invoice.code}`}
+        docTitle={invoice.sourceType === 'MAINTENANCE' ? 'فاتورة صيانة' : 'فاتورة مبيعات'}
+        docCode={invoice.code}
+        customerName={invoice.customerName}
+        items={
+          receiptItems.length > 0
+            ? receiptItems
+            : [
+                {
+                  name: invoice.sourceType === 'MAINTENANCE' ? 'خدمة صيانة' : 'مبيعات',
+                  qty: 1,
+                  unitPrice: invoice.totals.customerPayable,
+                  lineTotal: invoice.totals.customerPayable,
+                },
+              ]
+        }
+        totalAmount={invoice.totals.customerPayable}
+        paidAmount={invoice.paidAmount}
+        remainingAmount={invoice.remainingAmount}
+      />
 
-      <div className="flex gap-2">
+      <div className="flex gap-2 print:hidden">
         <Button size="lg" className="flex-1" onClick={() => window.print()}>
           <Printer className="h-5 w-5" />
           <span>طباعة الإيصال</span>
@@ -1105,15 +1334,11 @@ export function CustomersScreen(): React.JSX.Element {
     },
     {
       key: 'history',
-      header: 'السجل',
+      header: 'ملف العميل',
       align: 'center',
       cell: (r) => (
-        <Button
-          size="sm"
-          variant={selectedCustomer?.id === r.id ? 'default' : 'outline'}
-          onClick={() => setSelectedCustomer((prev) => (prev?.id === r.id ? null : r))}
-        >
-          عرض الفواتير
+        <Button size="sm" variant="outline" onClick={() => setSelectedCustomer(r)}>
+          فتح صفحة العميل
         </Button>
       ),
     },
@@ -1184,6 +1409,90 @@ export function CustomersScreen(): React.JSX.Element {
     },
   ];
 
+  // Dedicated Customer Detail Sub-Page
+  if (selectedCustomer) {
+    return (
+      <div className="space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Button
+            variant="outline"
+            onClick={() => {
+              setSelectedCustomer(null);
+              setSelectedCustomerInvoice(null);
+            }}
+          >
+            العودة لقائمة العملاء
+          </Button>
+          <Badge variant={selectedCustomer.remainingDebt > 0 ? 'warning' : 'success'}>
+            {selectedCustomer.remainingDebt > 0
+              ? `فلوس عند العميل: ${formatCurrencyEgp(selectedCustomer.remainingDebt)}`
+              : 'الحساب خالص'}
+          </Badge>
+        </div>
+
+        <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
+          <Card className={selectedCustomerInvoice ? 'xl:col-span-2' : 'xl:col-span-3'}>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-2xl">
+                <Users className="h-6 w-6 text-primary" />
+                <span>{selectedCustomer.name}</span>
+              </CardTitle>
+              <CardDescription>
+                رقم التليفون: <span dir="ltr">{selectedCustomer.phone || 'غير مسجل'}</span>
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-5">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="rounded-xl border border-border bg-background p-3">
+                  <p className="text-xs text-muted-foreground">عدد الفواتير</p>
+                  <p className="mt-1 text-xl font-black tabular-nums">
+                    {selectedCustomer.invoiceCount}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-border bg-background p-3">
+                  <p className="text-xs text-muted-foreground">إجمالي التعاملات</p>
+                  <p className="mt-1 text-xl font-black tabular-nums">
+                    {formatCurrencyEgp(selectedCustomer.totalSales)}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3">
+                  <p className="text-xs text-amber-700 dark:text-amber-300">المتبقي (آجل)</p>
+                  <p className="mt-1 text-xl font-black text-amber-700 tabular-nums dark:text-amber-300">
+                    {formatCurrencyEgp(selectedCustomer.remainingDebt)}
+                  </p>
+                </div>
+              </div>
+
+              {customerInvoicesQuery.isLoading ? (
+                <LoadingState label="جارٍ تحميل فواتير العميل..." />
+              ) : customerInvoicesQuery.data && customerInvoicesQuery.data.length > 0 ? (
+                <DataTable
+                  columns={invoiceColumns}
+                  data={customerInvoicesQuery.data}
+                  rowKey={(r) => r.id}
+                />
+              ) : (
+                <EmptyState
+                  icon={ReceiptText}
+                  title="لا توجد فواتير لهذا العميل بعد"
+                  description="ستظهر هنا كل فاتورة بيع أو صيانة مسجلة باسم هذا العميل."
+                />
+              )}
+            </CardContent>
+          </Card>
+
+          {selectedCustomerInvoice ? (
+            <InvoiceThermalPanel
+              invoice={selectedCustomerInvoice}
+              onClose={() => setSelectedCustomerInvoice(null)}
+              onCollected={(updated) => setSelectedCustomerInvoice(updated)}
+            />
+          ) : null}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       <Card>
@@ -1193,7 +1502,7 @@ export function CustomersScreen(): React.JSX.Element {
             <span>العملاء وفلوس عند العملاء</span>
           </CardTitle>
           <CardDescription>
-            اضغط &quot;عرض الفواتير&quot; بجانب أي عميل لعرض كل فواتيره السابقة وحالة السداد.
+            اضغط &quot;فتح صفحة العميل&quot; لعرض بياناته وكل فواتير البيع والصيانة وحالة السداد.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -1222,57 +1531,6 @@ export function CustomersScreen(): React.JSX.Element {
           )}
         </CardContent>
       </Card>
-
-      {selectedCustomer ? (
-        <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
-          <Card className={selectedCustomerInvoice ? 'xl:col-span-2' : 'xl:col-span-3'}>
-            <CardHeader className="flex flex-row items-center justify-between">
-              <div>
-                <CardTitle>كل فواتير العميل: {selectedCustomer.name}</CardTitle>
-                <CardDescription>
-                  إجمالي المبيعات: {formatCurrencyEgp(selectedCustomer.totalSales)} — المتبقي:{' '}
-                  {formatCurrencyEgp(selectedCustomer.remainingDebt)}
-                </CardDescription>
-              </div>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  setSelectedCustomer(null);
-                  setSelectedCustomerInvoice(null);
-                }}
-              >
-                إغلاق
-              </Button>
-            </CardHeader>
-            <CardContent>
-              {customerInvoicesQuery.isLoading ? (
-                <LoadingState label="جارٍ تحميل فواتير العميل..." />
-              ) : customerInvoicesQuery.data && customerInvoicesQuery.data.length > 0 ? (
-                <DataTable
-                  columns={invoiceColumns}
-                  data={customerInvoicesQuery.data}
-                  rowKey={(r) => r.id}
-                />
-              ) : (
-                <EmptyState
-                  icon={ReceiptText}
-                  title="لا توجد فواتير لهذا العميل بعد"
-                  description="ستظهر هنا كل فاتورة بيع مؤكدة أو مسودة مسجلة باسم هذا العميل."
-                />
-              )}
-            </CardContent>
-          </Card>
-
-          {selectedCustomerInvoice ? (
-            <InvoiceThermalPanel
-              invoice={selectedCustomerInvoice}
-              onClose={() => setSelectedCustomerInvoice(null)}
-              onCollected={(updated) => setSelectedCustomerInvoice(updated)}
-            />
-          ) : null}
-        </div>
-      ) : null}
     </div>
   );
 }

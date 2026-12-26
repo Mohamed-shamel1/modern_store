@@ -1,9 +1,12 @@
 import * as React from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeftRight, Boxes, ShoppingBag, Truck } from 'lucide-react';
+import { ArrowLeftRight, Boxes, Printer, ShoppingBag, Truck } from 'lucide-react';
 import type { ProductDto } from '@modern-store/shared-types';
 import { DataTable, type DataTableColumn } from '@/components/shared/data-table';
 import { FormField } from '@/components/shared/form-field';
+import { NumberStepper } from '@/components/shared/number-stepper';
+import { StandardThermalReceipt } from '@/components/shared/print-preview-frames';
+import { StaffNameInput } from '@/components/shared/staff-name-input';
 import { EmptyState, ErrorState, LoadingState } from '@/components/shared/states';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -377,12 +380,25 @@ export function PurchasesScreen(): React.JSX.Element {
   const pushToast = useToastStore((state) => state.pushToast);
   const queryClient = useQueryClient();
 
+  const currentUser = useAuthStore((state) => state.user);
   const [supplierName, setSupplierName] = React.useState('');
+  const [receiverName, setReceiverName] = React.useState(currentUser?.displayNameAr ?? '');
   const [productId, setProductId] = React.useState('');
   const [qty, setQty] = React.useState('1');
   const [unitCost, setUnitCost] = React.useState('');
   const [landedCostAmount, setLandedCostAmount] = React.useState('0');
   const [paidAmount, setPaidAmount] = React.useState('0');
+  const [lastPurchaseMeta, setLastPurchaseMeta] = React.useState<{
+    code: string;
+    supplierName: string;
+    productName: string;
+    qty: number;
+    unitCost: number;
+    totalAmount: number;
+    paidAmount: number;
+    remainingAmount: number;
+    receiverName: string;
+  } | null>(null);
 
   const productsQuery = useQuery({
     queryKey: ['catalog-products', token],
@@ -428,6 +444,18 @@ export function PurchasesScreen(): React.JSX.Element {
         },
       ),
     onSuccess: (data) => {
+      const selectedProduct = (productsQuery.data ?? []).find((p) => p.id === productId);
+      setLastPurchaseMeta({
+        code: data.receipt.code,
+        supplierName: supplierName.trim(),
+        productName: selectedProduct?.nameAr ?? 'بضاعة واردة',
+        qty: Number(qty),
+        unitCost: Number(unitCost),
+        totalAmount: data.receipt.totalAmount,
+        paidAmount: Number(paidAmount) || 0,
+        remainingAmount: data.receipt.remainingAmount,
+        receiverName: receiverName.trim() || currentUser?.displayNameAr || 'موظف المحل',
+      });
       setQty('1');
       setUnitCost('');
       setLandedCostAmount('0');
@@ -438,8 +466,22 @@ export function PurchasesScreen(): React.JSX.Element {
       void queryClient.invalidateQueries({ queryKey: ['catalog-products'] });
       pushToast({
         title: `تم استلام فاتورة الشراء ${data.receipt.code}`,
-        description: `الإجمالي: ${formatCurrencyEgp(data.receipt.totalAmount)} — المتبقي للمورد: ${formatCurrencyEgp(data.receipt.remainingAmount)}`,
+        description: `الإجمالي: ${formatCurrencyEgp(data.receipt.totalAmount)}`,
         variant: 'success',
+        impacts: [
+          {
+            area: 'المخزون',
+            detail: `تمت إضافة (${qty}) من "${selectedProduct?.nameAr ?? 'الصنف'}" للمخزن الرئيسي`,
+          },
+          {
+            area: 'حساب المورد',
+            detail: `المتبقي للمورد ${supplierName.trim()}: ${formatCurrencyEgp(data.receipt.remainingAmount)}`,
+          },
+          {
+            area: 'المستلم',
+            detail: receiverName.trim() || currentUser?.displayNameAr || 'موظف المحل',
+          },
+        ],
       });
     },
     onError: (err: Error) => {
@@ -495,13 +537,21 @@ export function PurchasesScreen(): React.JSX.Element {
             />
           </FormField>
           <FormField id="pur-qty" label="الكمية" required>
-            <Input
+            <NumberStepper
               id="pur-qty"
-              type="number"
-              min={0.001}
-              step="any"
-              value={qty}
-              onChange={(e) => setQty(e.target.value)}
+              ariaLabel="الكمية المشتراة"
+              min={1}
+              value={Number(qty || 1)}
+              onChange={(next) => setQty(String(next))}
+              className="w-full justify-between"
+            />
+          </FormField>
+          <FormField id="pur-receiver" label="المستلم من المحل">
+            <StaffNameInput
+              id="pur-receiver"
+              value={receiverName}
+              onChange={setReceiverName}
+              placeholder="اختر من الموظفين أو اكتب الاسم..."
             />
           </FormField>
           <FormField id="pur-cost" label="سعر الشراء للوحدة (ج.م)" required>
@@ -551,6 +601,35 @@ export function PurchasesScreen(): React.JSX.Element {
             {confirmMutation.isPending ? 'جارٍ الاستلام...' : 'تأكيد الاستلام وتحديث المخزون'}
           </Button>
         </div>
+
+        {lastPurchaseMeta ? (
+          <div className="flex flex-col items-center gap-3 border-t border-border pt-5">
+            <StandardThermalReceipt
+              previewTitle="إيصال استلام فاتورة شراء (80mm)"
+              docTitle="إذن استلام مشتريات"
+              docCode={lastPurchaseMeta.code}
+              customerName={lastPurchaseMeta.supplierName}
+              items={[
+                {
+                  name: lastPurchaseMeta.productName,
+                  qty: lastPurchaseMeta.qty,
+                  unitPrice: lastPurchaseMeta.unitCost,
+                  lineTotal: lastPurchaseMeta.totalAmount,
+                },
+              ]}
+              totalAmount={lastPurchaseMeta.totalAmount}
+              paidAmount={lastPurchaseMeta.paidAmount}
+              remainingAmount={lastPurchaseMeta.remainingAmount}
+              operatorName={lastPurchaseMeta.receiverName}
+              operatorLabel="المستلم"
+              footerNote="تم استلام البضاعة وتحديث أرصدة المخزن وحساب المورد."
+            />
+            <Button className="print:hidden" onClick={() => window.print()}>
+              <Printer className="h-4 w-4" />
+              <span>طباعة إذن الاستلام</span>
+            </Button>
+          </div>
+        ) : null}
       </CardContent>
     </Card>
   );
@@ -571,6 +650,7 @@ export function SuppliersScreen(): React.JSX.Element {
   const queryClient = useQueryClient();
   const [name, setName] = React.useState('');
   const [phone, setPhone] = React.useState('');
+  const [selectedSupplier, setSelectedSupplier] = React.useState<SupplierRow | null>(null);
 
   const suppliersQuery = useQuery({
     queryKey: ['inventory-suppliers', token],
@@ -583,6 +663,25 @@ export function SuppliersScreen(): React.JSX.Element {
     },
   });
 
+  const purchasesQuery = useQuery({
+    queryKey: ['inventory-purchases', token],
+    enabled: Boolean(token) && Boolean(selectedSupplier),
+    queryFn: async () => {
+      const data = await apiRequest<{
+        purchases: Array<{
+          id: string;
+          code: string;
+          supplierName: string;
+          totalAmount: number;
+          paidAmount: number;
+          remainingAmount: number;
+          createdAt: string;
+        }>;
+      }>('/inventory/purchases', { token });
+      return data.purchases;
+    },
+  });
+
   const addMutation = useMutation({
     mutationFn: () =>
       apiRequest('/inventory/suppliers', {
@@ -591,15 +690,126 @@ export function SuppliersScreen(): React.JSX.Element {
         body: JSON.stringify({ name, phone: phone || null }),
       }),
     onSuccess: () => {
+      const addedName = name.trim();
       setName('');
       setPhone('');
       void queryClient.invalidateQueries({ queryKey: ['inventory-suppliers'] });
-      pushToast({ title: 'تم إضافة المورد بنجاح', variant: 'success' });
+      pushToast({
+        title: 'تم إضافة المورد بنجاح',
+        variant: 'success',
+        impacts: [
+          { area: 'الموردون', detail: `أُضيف "${addedName}" وسيظهر تلقائياً في اقتراحات الشراء` },
+        ],
+      });
     },
     onError: (err: Error) => {
       pushToast({ title: 'تعذر إضافة المورد', description: err.message, variant: 'danger' });
     },
   });
+
+  // Supplier Detail Sub-Page
+  if (selectedSupplier) {
+    const supplierPurchases = (purchasesQuery.data ?? []).filter(
+      (p) => p.supplierName.trim().toLowerCase() === selectedSupplier.name.trim().toLowerCase(),
+    );
+    return (
+      <div className="space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Button variant="outline" onClick={() => setSelectedSupplier(null)}>
+            العودة لقائمة الموردين
+          </Button>
+          <Badge variant={selectedSupplier.remainingBalance > 0 ? 'warning' : 'success'}>
+            {selectedSupplier.remainingBalance > 0
+              ? `فلوس للمورد: ${formatCurrencyEgp(selectedSupplier.remainingBalance)}`
+              : 'الحساب خالص'}
+          </Badge>
+        </div>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-2xl">
+              <Truck className="h-6 w-6 text-primary" />
+              <span>{selectedSupplier.name}</span>
+            </CardTitle>
+            <CardDescription>
+              التليفون: <span dir="ltr">{selectedSupplier.phone || 'غير مسجل'}</span>
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-5">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div className="rounded-xl border border-border bg-background p-3">
+                <p className="text-xs text-muted-foreground">إجمالي المشتريات</p>
+                <p className="mt-1 text-xl font-black tabular-nums">
+                  {formatCurrencyEgp(selectedSupplier.totalPurchased)}
+                </p>
+              </div>
+              <div className="rounded-xl border border-border bg-background p-3">
+                <p className="text-xs text-muted-foreground">إجمالي المدفوع</p>
+                <p className="mt-1 text-xl font-black text-emerald-500 tabular-nums">
+                  {formatCurrencyEgp(selectedSupplier.totalPaid)}
+                </p>
+              </div>
+              <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3">
+                <p className="text-xs text-amber-700 dark:text-amber-300">المتبقي للمورد</p>
+                <p className="mt-1 text-xl font-black text-amber-700 tabular-nums dark:text-amber-300">
+                  {formatCurrencyEgp(selectedSupplier.remainingBalance)}
+                </p>
+              </div>
+            </div>
+
+            {purchasesQuery.isLoading ? (
+              <LoadingState label="جارٍ تحميل معاملات المورد..." />
+            ) : supplierPurchases.length > 0 ? (
+              <DataTable
+                rowKey={(r) => r.id}
+                data={supplierPurchases}
+                columns={[
+                  {
+                    key: 'code',
+                    header: 'رقم الفاتورة',
+                    cell: (r) => (
+                      <span className="font-mono font-bold" dir="ltr">
+                        {r.code}
+                      </span>
+                    ),
+                  },
+                  {
+                    key: 'total',
+                    header: 'الإجمالي',
+                    align: 'left',
+                    cell: (r) => formatCurrencyEgp(r.totalAmount),
+                  },
+                  {
+                    key: 'paid',
+                    header: 'المدفوع',
+                    align: 'left',
+                    cell: (r) => formatCurrencyEgp(r.paidAmount),
+                  },
+                  {
+                    key: 'rem',
+                    header: 'المتبقي',
+                    align: 'left',
+                    cell: (r) =>
+                      r.remainingAmount > 0 ? (
+                        <Badge variant="warning">{formatCurrencyEgp(r.remainingAmount)}</Badge>
+                      ) : (
+                        <Badge variant="success">خالص</Badge>
+                      ),
+                  },
+                ]}
+              />
+            ) : (
+              <EmptyState
+                icon={ShoppingBag}
+                title="لا توجد فواتير شراء مسجلة لهذا المورد"
+                description="عند تسجيل فاتورة شراء باسم هذا المورد ستظهر تلقائياً هنا."
+              />
+            )}
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
 
   const columns: DataTableColumn<SupplierRow>[] = [
     { key: 'name', header: 'اسم المورد', cell: (r) => <span className="font-bold">{r.name}</span> },
@@ -621,6 +831,16 @@ export function SuppliersScreen(): React.JSX.Element {
         ) : (
           <Badge variant="success">خالص</Badge>
         ),
+    },
+    {
+      key: 'actions',
+      header: 'التفاصيل',
+      align: 'center',
+      cell: (r) => (
+        <Button size="sm" variant="outline" onClick={() => setSelectedSupplier(r)}>
+          كشف الحساب
+        </Button>
+      ),
     },
   ];
 

@@ -45,7 +45,11 @@ export function TreasuryScreen(): React.JSX.Element {
       }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['treasury-balances'] });
-      pushToast({ title: 'تم فتح وردية الكاشير بنجاح', variant: 'success' });
+      pushToast({
+        title: 'تم فتح وردية الكاشير بنجاح',
+        variant: 'success',
+        impacts: [{ area: 'الخزينة', detail: 'أصبحت الوردية جاهزة لتسجيل المبيعات والتحصيلات' }],
+      });
     },
     onError: (err: Error) => {
       pushToast({ title: 'تعذر فتح الوردية', description: err.message, variant: 'danger' });
@@ -65,7 +69,14 @@ export function TreasuryScreen(): React.JSX.Element {
     onSuccess: () => {
       setVarianceReason('');
       void queryClient.invalidateQueries({ queryKey: ['treasury-balances'] });
-      pushToast({ title: 'تم إغلاق الوردية وتسجيل الجرد بنجاح', variant: 'success' });
+      pushToast({
+        title: 'تم إغلاق الوردية وتسجيل الجرد بنجاح',
+        variant: 'success',
+        impacts: [
+          { area: 'الوردية', detail: 'تم تثبيت رصيد الإغلاق وإغلاق اليومية بأمان' },
+          { area: 'سجل الخزينة', detail: 'حُفظت الفروق إن وجدت في تقارير صاحب المحل' },
+        ],
+      });
     },
     onError: (err: Error) => {
       pushToast({ title: 'تعذر إغلاق الوردية', description: err.message, variant: 'danger' });
@@ -215,7 +226,14 @@ export function ExpensesScreen(): React.JSX.Element {
       setAmount('');
       setDescriptionAr('');
       void queryClient.invalidateQueries({ queryKey: ['treasury-balances'] });
-      pushToast({ title: 'تم تسجيل المصروف بنجاح', variant: 'success' });
+      pushToast({
+        title: 'تم تسجيل المصروف بنجاح',
+        variant: 'success',
+        impacts: [
+          { area: 'الخزينة', detail: 'تم خصم قيمة المصروف من الحساب المختار' },
+          { area: 'صافي الربح اليومي', detail: 'أُضيف المصروف إلى أعمدة مصروفات اليوم بالتقارير' },
+        ],
+      });
     },
     onError: (err: Error) => {
       pushToast({ title: 'تعذر تسجيل المصروف', description: err.message, variant: 'danger' });

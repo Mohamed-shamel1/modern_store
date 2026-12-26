@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { PackagePlus } from 'lucide-react';
+import { ImagePlus, PackagePlus, Trash2 } from 'lucide-react';
 import type {
   CategoryDto,
   MeasurementUnit,
@@ -10,12 +10,14 @@ import type {
 import { createProductSchema } from '@modern-store/validation';
 import { CollapsibleSection } from '@/components/shared/collapsible-section';
 import { FormField } from '@/components/shared/form-field';
+import { NumberStepper } from '@/components/shared/number-stepper';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { apiRequest } from '@/lib/api-client';
+import { fileToCompressedBase64, saveProductImageBase64 } from '@/lib/product-images';
 import { useAuthStore } from '@/stores/auth.store';
 import { useToastStore } from '@/stores/toast.store';
 
@@ -39,6 +41,29 @@ const SEEDED_CATEGORY_CHOICES = [
  * Only essential fields are shown upfront; brand/model/location/min-stock/notes
  * remain collapsed by default per Section 07 & Section 10 UX standards.
  */
+const PRODUCT_CODE_PREFIX: Record<ProductType, string> = {
+  READY_GOOD: 'RDY',
+  ASSEMBLED_GOOD: 'ASM',
+  SPARE_PART: 'PRT',
+  SERVICE: 'SRV',
+};
+
+function generateNextProductCode(products: ProductDto[], productType: ProductType): string {
+  const prefix = PRODUCT_CODE_PREFIX[productType];
+  const regex = new RegExp(`^${prefix}-(\\d+)$`, 'i');
+  let maxSeq = 0;
+  for (const p of products) {
+    const match = regex.exec(p.internalCode.trim());
+    if (match?.[1]) {
+      const n = Number(match[1]);
+      if (Number.isFinite(n) && n > maxSeq) {
+        maxSeq = n;
+      }
+    }
+  }
+  return `${prefix}-${String(maxSeq + 1).padStart(5, '0')}`;
+}
+
 export function ProductFormScreen({ onSaved }: { onSaved?: () => void }): React.JSX.Element {
   const token = useAuthStore((state) => state.token);
   const pushToast = useToastStore((state) => state.pushToast);
@@ -55,6 +80,15 @@ export function ProductFormScreen({ onSaved }: { onSaved?: () => void }): React.
     },
   });
 
+  const existingProductsQuery = useQuery({
+    queryKey: ['catalog-products', token],
+    enabled: Boolean(token),
+    queryFn: async () => {
+      const data = await apiRequest<{ products: ProductDto[] }>('/catalog/products', { token });
+      return data.products;
+    },
+  });
+
   const categoryOptions = React.useMemo(() => {
     if (categoriesQuery.data && categoriesQuery.data.length > 0) {
       return categoriesQuery.data.map((c) => ({ value: c.id, label: c.nameAr }));
@@ -62,11 +96,15 @@ export function ProductFormScreen({ onSaved }: { onSaved?: () => void }): React.
     return SEEDED_CATEGORY_CHOICES;
   }, [categoriesQuery.data]);
 
-  const [internalCode, setInternalCode] = React.useState('');
   const [nameAr, setNameAr] = React.useState('');
   const [productType, setProductType] = React.useState<ProductType>('SPARE_PART');
   const [categoryId, setCategoryId] = React.useState('');
   const [unit, setUnit] = React.useState<MeasurementUnit>('PIECE');
+
+  const internalCode = React.useMemo(
+    () => generateNextProductCode(existingProductsQuery.data ?? [], productType),
+    [existingProductsQuery.data, productType],
+  );
 
   React.useEffect(() => {
     if (!categoryId && categoryOptions.length > 0) {
@@ -84,6 +122,7 @@ export function ProductFormScreen({ onSaved }: { onSaved?: () => void }): React.
   const [storageNote, setStorageNote] = React.useState('');
   const [minStockAlert, setMinStockAlert] = React.useState('0');
   const [notes, setNotes] = React.useState('');
+  const [imageBase64, setImageBase64] = React.useState<string | null>(null);
   const [errorAr, setErrorAr] = React.useState<string | null>(null);
 
   const isService = productType === 'SERVICE';
@@ -96,12 +135,27 @@ export function ProductFormScreen({ onSaved }: { onSaved?: () => void }): React.
         body: JSON.stringify(payload),
       }),
     onSuccess: (data) => {
+      if (imageBase64) {
+        saveProductImageBase64([data.product.id, data.product.internalCode], imageBase64);
+      }
       void queryClient.invalidateQueries({ queryKey: ['catalog-products'] });
       void queryClient.invalidateQueries({ queryKey: ['inventory-balances'] });
       pushToast({
         title: `تم حفظ المنتج: ${data.product.nameAr}`,
-        description: 'تم تسجيل المنتج وحركة الرصيد الافتتاحي في قاعدة البيانات بنجاح.',
+        description: 'تمت إضافة الصنف بنجاح.',
         variant: 'success',
+        impacts: [
+          { area: 'المنتجات', detail: `تم إنشاء كود ${data.product.internalCode}` },
+          {
+            area: 'المخزون',
+            detail: isService
+              ? 'خدمة — لا يخصم أو يضيف رصيد مخزون'
+              : `تم تسجيل رصيد افتتاحي (${openingQty || 0}) كحركة موثقة`,
+          },
+          ...(imageBase64
+            ? [{ area: 'صورة المنتج', detail: 'تم حفظ الصورة مضغوطة (Base64) محلياً بدون إنترنت' }]
+            : []),
+        ],
       });
       onSaved?.();
     },
@@ -176,13 +230,18 @@ export function ProductFormScreen({ onSaved }: { onSaved?: () => void }): React.
               />
             </FormField>
 
-            <FormField id="pf-code" label="الكود الداخلي" required>
+            <FormField
+              id="pf-code"
+              label="الكود الداخلي (تلقائي)"
+              hint="يتولّد تلقائياً حسب نوع الصنف (RDY / ASM / PRT / SRV) بدون كتابة يدوية"
+              required
+            >
               <Input
                 id="pf-code"
                 dir="ltr"
+                readOnly
                 value={internalCode}
-                onChange={(e) => setInternalCode(e.target.value)}
-                placeholder="PRD-0001"
+                className="cursor-not-allowed bg-muted/50 font-mono font-bold text-primary"
               />
             </FormField>
 
@@ -228,15 +287,15 @@ export function ProductFormScreen({ onSaved }: { onSaved?: () => void }): React.
               <FormField
                 id="pf-opening"
                 label="الكمية الافتتاحية"
-                hint="تُسجّل كحركة OPENING في سجل المخزون"
+                hint="تُسجّل تلقائياً كحركة رصيد افتتاحي في المخزون"
               >
-                <Input
+                <NumberStepper
                   id="pf-opening"
-                  type="number"
-                  min="0"
-                  step="any"
-                  value={openingQty}
-                  onChange={(e) => setOpeningQty(e.target.value)}
+                  ariaLabel="الكمية الافتتاحية"
+                  value={Number(openingQty || 0)}
+                  min={0}
+                  onChange={(next) => setOpeningQty(String(next))}
+                  className="w-full justify-between"
                 />
               </FormField>
             ) : null}
@@ -276,6 +335,65 @@ export function ProductFormScreen({ onSaved }: { onSaved?: () => void }): React.
                 placeholder="اختياري"
               />
             </FormField>
+          </div>
+
+          {/* Product Image Upload (stored locally as compressed Base64 — 100% offline) */}
+          <div className="rounded-xl border border-dashed border-border bg-muted/20 p-4">
+            <div className="flex flex-wrap items-center gap-4">
+              {imageBase64 ? (
+                <img
+                  src={imageBase64}
+                  alt="معاينة صورة المنتج"
+                  className="h-24 w-24 rounded-xl border border-border object-cover shadow-sm"
+                />
+              ) : (
+                <div className="flex h-24 w-24 items-center justify-center rounded-xl border border-border bg-background text-muted-foreground">
+                  <ImagePlus className="h-8 w-8" />
+                </div>
+              )}
+              <div className="min-w-0 flex-1 space-y-2">
+                <p className="font-bold">صورة المنتج (اختياري — تُخزن مضغوطة Base64 بدون إنترنت)</p>
+                <p className="text-xs text-muted-foreground">
+                  تظهر الصورة في قائمة المنتجات، شاشة البيع الجديد، وصفحة تفاصيل المنتج.
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-border bg-background px-3 py-2 text-sm font-semibold hover:bg-muted">
+                    <ImagePlus className="h-4 w-4 text-primary" />
+                    <span>{imageBase64 ? 'تغيير الصورة' : 'اختيار صورة من الجهاز'}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="sr-only"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        try {
+                          const dataUrl = await fileToCompressedBase64(file);
+                          setImageBase64(dataUrl);
+                        } catch (err) {
+                          pushToast({
+                            title: 'تعذر قراءة الصورة',
+                            description: err instanceof Error ? err.message : 'ملف غير مدعوم',
+                            variant: 'danger',
+                          });
+                        }
+                      }}
+                    />
+                  </label>
+                  {imageBase64 ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setImageBase64(null)}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                      <span>إزالة الصورة</span>
+                    </Button>
+                  ) : null}
+                </div>
+              </div>
+            </div>
           </div>
 
           {/* Progressive Disclosure: Collapsed Advanced Specifications */}

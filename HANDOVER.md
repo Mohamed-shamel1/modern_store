@@ -1,8 +1,8 @@
 # Project Handover & Continuation Guide (`HANDOVER.md`)
 
 **Project:** Modern Store Desktop ERP (`مودرن أستور — نظام إدارة المعدات وقطع الغيار والتجميع والصيانة`)  
-**Last Updated:** 24 December 2026  
-**Status:** Software complete & connected to live **PostgreSQL 18** (`modern_store_erp` at `127.0.0.1:5432`). All `25/25` test suites (`60/60` tests), `typecheck`, `lint`, and `build` pass with `0` errors. Only Windows `.exe` packaging (`electron.exe` download), physical 80mm USB thermal printer testing, and optional V1.1 enhancements remain.
+**Last Updated:** 26 December 2026  
+**Status:** Software complete & connected to live **PostgreSQL 18** (`modern_store_erp` at `127.0.0.1:5432`). All `27/27` test suites (`70/70` tests), `typecheck`, and `lint` pass with `0` errors (1 non-blocking `react-refresh` warning in `print-preview-frames.tsx`). Includes offline Power BI plain-Arabic dashboard, accordion sidebar navigation, `StandardThermalReceipt` & `DeviceStickerLabel` system-wide, `NumberStepper` (`+`/`-`), `Toast` action impacts, auto SKU codes, offline Base64 product images, reusable `ProductPickerGrid`, Product/Customer/Supplier detail sub-pages, 3-step Assembly linked with multi-component BOM templates, Maintenance sticker reference, interactive Stocktaking impact log, and Daily/Monthly/Annual plain-Arabic reports. Only Windows `.exe` packaging (`electron.exe` download), physical 80mm USB thermal printer testing, and optional V1.1 enhancements remain.
 
 > **For the next developer or AI agent:** Read [`AGENTS.md`](./AGENTS.md), [`docs/product-decisions/DECISIONS.md`](./docs/product-decisions/DECISIONS.md), and [`docs/business-rules/CORE_BUSINESS_RULES.md`](./docs/business-rules/CORE_BUSINESS_RULES.md) before modifying code. Never invent seed stock/prices, never bypass `OWNER`/`STAFF` RBAC, and never commit `.env`, `runtime-data/`, backups, or handwritten ledger photos.
 

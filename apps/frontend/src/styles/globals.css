@@ -133,3 +133,13 @@
     border: none !important;
   }
 }
+
+/* Hide native browser number spinner arrows (replaced by RTL +/- NumberStepper) */
+input[type='number'].no-spinner::-webkit-outer-spin-button,
+input[type='number'].no-spinner::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+input[type='number'].no-spinner {
+  -moz-appearance: textfield;
+}

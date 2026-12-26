@@ -1,8 +1,9 @@
 import * as React from 'react';
-import { useMutation, useQuery } from '@tanstack/react-query';
-import { BarChart3, ClipboardCheck, FileSpreadsheet, Printer } from 'lucide-react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { BarChart3, CheckCircle2, ClipboardCheck, FileSpreadsheet, Printer } from 'lucide-react';
 import { DataTable, type DataTableColumn } from '@/components/shared/data-table';
-import { A4PreviewFrame } from '@/components/shared/print-preview-frames';
+import { NumberStepper } from '@/components/shared/number-stepper';
+import { A4PreviewFrame, formatCairoDateTime } from '@/components/shared/print-preview-frames';
 import { EmptyState, ErrorState, LoadingState } from '@/components/shared/states';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -21,11 +22,30 @@ interface StockBalanceForCount {
   availableQty: number;
 }
 
+interface ApprovedAdjustmentLog {
+  id: string;
+  productNameAr: string;
+  locationCode: string;
+  beforeQty: number;
+  afterQty: number;
+  varianceQty: number;
+  reasonAr: string;
+  at: string;
+}
+
+const LOCATION_LABELS: Record<string, string> = {
+  SHOWROOM: 'المعرض',
+  WAREHOUSE: 'المخزن الرئيسي',
+  WORKSHOP: 'الورشة',
+};
+
 export function StocktakingScreen(): React.JSX.Element {
   const token = useAuthStore((state) => state.token);
   const pushToast = useToastStore((state) => state.pushToast);
-  const [counts, setCounts] = React.useState<Record<string, string>>({});
+  const queryClient = useQueryClient();
+  const [counts, setCounts] = React.useState<Record<string, number>>({});
   const [reasonAr, setReasonAr] = React.useState('مطابقة جرد فعلي');
+  const [impactLog, setImpactLog] = React.useState<ApprovedAdjustmentLog[]>([]);
 
   const balancesQuery = useQuery({
     queryKey: ['inventory-balances', token],
@@ -38,9 +58,28 @@ export function StocktakingScreen(): React.JSX.Element {
     },
   });
 
+  const rows = React.useMemo(() => balancesQuery.data ?? [], [balancesQuery.data]);
+  const summary = React.useMemo(() => {
+    let changedItems = 0;
+    let totalSurplus = 0;
+    let totalShortage = 0;
+    rows.forEach((r) => {
+      const key = `${r.productId}-${r.locationCode}`;
+      const counted = counts[key] ?? r.onHandQty;
+      const diff = Number((counted - r.onHandQty).toFixed(3));
+      if (diff !== 0) {
+        changedItems += 1;
+        if (diff > 0) totalSurplus += diff;
+        else totalShortage += Math.abs(diff);
+      }
+    });
+    return { changedItems, totalSurplus, totalShortage };
+  }, [rows, counts]);
+
   const approveMutation = useMutation({
     mutationFn: (row: StockBalanceForCount) => {
-      const counted = Number(counts[`${row.productId}-${row.locationCode}`] ?? row.onHandQty);
+      const key = `${row.productId}-${row.locationCode}`;
+      const counted = counts[key] ?? row.onHandQty;
       return apiRequest<{ approved: boolean; varianceQty: number }>('/reports/stocktake/approve', {
         method: 'POST',
         token,
@@ -55,10 +94,36 @@ export function StocktakingScreen(): React.JSX.Element {
       });
     },
     onSuccess: (data, row) => {
+      const key = `${row.productId}-${row.locationCode}`;
+      const counted = counts[key] ?? row.onHandQty;
+      const entry: ApprovedAdjustmentLog = {
+        id: `${key}-${Date.now()}`,
+        productNameAr: row.productNameAr,
+        locationCode: row.locationCode,
+        beforeQty: row.onHandQty,
+        afterQty: counted,
+        varianceQty: data.varianceQty,
+        reasonAr,
+        at: new Date().toISOString(),
+      };
+      setImpactLog((prev) => [entry, ...prev]);
+      void queryClient.invalidateQueries({ queryKey: ['inventory-balances'] });
+      void queryClient.invalidateQueries({ queryKey: ['catalog-products'] });
+
       pushToast({
         title: `تم اعتماد جرد "${row.productNameAr}"`,
-        description: `الفرق المسجل: ${data.varianceQty}`,
+        description: `تم تعديل الرصيد من ${row.onHandQty} إلى ${counted}`,
         variant: 'success',
+        impacts: [
+          {
+            area: 'رصيد المخزون',
+            detail: `الموقع (${LOCATION_LABELS[row.locationCode] ?? row.locationCode}): ${row.onHandQty} ← ${counted}`,
+          },
+          {
+            area: 'سجل الحركات',
+            detail: `حركة تسوية جرد (${data.varianceQty > 0 ? `+${data.varianceQty}` : data.varianceQty}) بسبب: ${reasonAr}`,
+          },
+        ],
       });
     },
     onError: (err: Error) => {
@@ -69,14 +134,21 @@ export function StocktakingScreen(): React.JSX.Element {
   const columns: DataTableColumn<StockBalanceForCount>[] = [
     {
       key: 'name',
-      header: 'الصنف',
-      cell: (r) => <span className="font-bold">{r.productNameAr}</span>,
+      header: 'الصنف والمكان',
+      cell: (r) => (
+        <div>
+          <div className="font-bold">{r.productNameAr}</div>
+          <div className="text-xs text-muted-foreground">
+            {LOCATION_LABELS[r.locationCode] ?? r.locationCode}
+          </div>
+        </div>
+      ),
     },
     {
       key: 'expected',
-      header: 'المتوقع بالنظام',
+      header: 'المسجّل بالنظام',
       align: 'center',
-      cell: (r) => <span className="tabular-nums">{r.onHandQty}</span>,
+      cell: (r) => <span className="font-bold tabular-nums">{r.onHandQty}</span>,
     },
     {
       key: 'counted',
@@ -84,29 +156,32 @@ export function StocktakingScreen(): React.JSX.Element {
       align: 'center',
       cell: (r) => {
         const key = `${r.productId}-${r.locationCode}`;
+        const value = counts[key] ?? r.onHandQty;
         return (
-          <Input
-            type="number"
+          <NumberStepper
+            size="sm"
+            ariaLabel={`العد الفعلي لـ ${r.productNameAr}`}
             min={0}
-            step="any"
-            className="mx-auto w-24 text-center"
-            value={counts[key] ?? String(r.onHandQty)}
-            onChange={(e) => setCounts((prev) => ({ ...prev, [key]: e.target.value }))}
+            value={value}
+            onChange={(next) => setCounts((prev) => ({ ...prev, [key]: next }))}
           />
         );
       },
     },
     {
       key: 'diff',
-      header: 'الفرق',
+      header: 'الفرق (فائض / عجز)',
       align: 'center',
       cell: (r) => {
         const key = `${r.productId}-${r.locationCode}`;
-        const counted = Number(counts[key] ?? r.onHandQty);
+        const counted = counts[key] ?? r.onHandQty;
         const diff = Number((counted - r.onHandQty).toFixed(3));
+        if (diff === 0) {
+          return <Badge variant="success">مطابق (0)</Badge>;
+        }
         return (
-          <Badge variant={diff === 0 ? 'success' : 'warning'} dir="ltr">
-            {diff > 0 ? `+${diff}` : diff}
+          <Badge variant={diff > 0 ? 'info' : 'danger'} dir="ltr">
+            {diff > 0 ? `+${diff} زيادة` : `${diff} عجز`}
           </Badge>
         );
       },
@@ -115,72 +190,140 @@ export function StocktakingScreen(): React.JSX.Element {
       key: 'action',
       header: 'اعتماد',
       align: 'center',
-      cell: (r) => (
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={approveMutation.isPending}
-          onClick={() => approveMutation.mutate(r)}
-        >
-          اعتماد الفرق
-        </Button>
-      ),
+      cell: (r) => {
+        const key = `${r.productId}-${r.locationCode}`;
+        const counted = counts[key] ?? r.onHandQty;
+        const hasDiff = counted !== r.onHandQty;
+        return (
+          <Button
+            size="sm"
+            variant={hasDiff ? 'default' : 'outline'}
+            disabled={approveMutation.isPending}
+            onClick={() => approveMutation.mutate(r)}
+          >
+            {hasDiff ? 'اعتماد الفرق' : 'تأكيد المطابقة'}
+          </Button>
+        );
+      },
     },
   ];
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2.5">
-          <ClipboardCheck className="h-6 w-6 text-primary" />
-          <span>الجرد الفعلي والتسويات (OWNER فقط)</span>
-        </CardTitle>
-        <CardDescription>
-          قارن الرصيد المتوقع بالعد الفعلي واحسب الفروق مع منع الاعتماد إذا حدثت حركات جديدة
-          (FR-INV-04).
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <div className="max-w-md space-y-1">
-          <label htmlFor="stk-reason" className="text-sm font-semibold">
-            سبب تسوية الجرد
-          </label>
-          <Input
-            id="stk-reason"
-            value={reasonAr}
-            onChange={(e) => setReasonAr(e.target.value)}
-            placeholder="مثال: مطابقة جرد فعلي"
-          />
-        </div>
-        {!token ? (
-          <EmptyState
-            icon={ClipboardCheck}
-            title="سجّل الدخول بحساب صاحب المحل"
-            description="اعتماد الجرد الفعلي متاح لـ OWNER فقط."
-          />
-        ) : balancesQuery.isLoading ? (
-          <LoadingState label="جارٍ تحميل أرصدة الجرد..." />
-        ) : balancesQuery.isError ? (
-          <ErrorState
-            title="تعذر تحميل أرصدة المخزون"
-            message="تأكد من تشغيل PostgreSQL والاتصال بالخادم المحلي."
-            onRetry={() => void balancesQuery.refetch()}
-          />
-        ) : balancesQuery.data && balancesQuery.data.length > 0 ? (
-          <DataTable
-            columns={columns}
-            data={balancesQuery.data}
-            rowKey={(r) => `${r.productId}-${r.locationCode}`}
-          />
-        ) : (
-          <EmptyState
-            icon={ClipboardCheck}
-            title="لا توجد أصناف لجردها بعد"
-            description="أضف منتجات وأرصدة افتتاحية أولاً لبدء الجرد الفعلي."
-          />
-        )}
-      </CardContent>
-    </Card>
+    <div className="space-y-6">
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2.5">
+            <ClipboardCheck className="h-6 w-6 text-primary" />
+            <span>الجرد الفعلي والتسويات (OWNER فقط)</span>
+          </CardTitle>
+          <CardDescription>
+            عد البضاعة فعلياً واضغط + أو - لتعديل الرقم، وشوف الفرق فوراً قبل الاعتماد. عند الاعتماد
+            يُعرض لك بالأسفل بيان كامل بكل أثر تم تسجيله في المخزون.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {/* Live variance summary */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="rounded-xl border border-border bg-background p-3">
+              <p className="text-xs text-muted-foreground">أصناف بها فرق</p>
+              <p className="text-2xl font-black tabular-nums">{summary.changedItems}</p>
+            </div>
+            <div className="rounded-xl border border-sky-500/30 bg-sky-500/10 p-3">
+              <p className="text-xs text-sky-700 dark:text-sky-300">إجمالي الزيادة (فائض)</p>
+              <p className="text-2xl font-black text-sky-700 tabular-nums dark:text-sky-300">
+                +{summary.totalSurplus}
+              </p>
+            </div>
+            <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-3">
+              <p className="text-xs text-red-700 dark:text-red-300">إجمالي النقص (عجز)</p>
+              <p className="text-2xl font-black text-red-700 tabular-nums dark:text-red-300">
+                -{summary.totalShortage}
+              </p>
+            </div>
+          </div>
+
+          <div className="max-w-md space-y-1">
+            <label htmlFor="stk-reason" className="text-sm font-semibold">
+              سبب تسوية الجرد
+            </label>
+            <Input
+              id="stk-reason"
+              value={reasonAr}
+              onChange={(e) => setReasonAr(e.target.value)}
+              placeholder="مثال: مطابقة جرد فعلي / تالف / خطأ عد"
+            />
+          </div>
+          {!token ? (
+            <EmptyState
+              icon={ClipboardCheck}
+              title="سجّل الدخول بحساب صاحب المحل"
+              description="اعتماد الجرد الفعلي متاح لـ OWNER فقط."
+            />
+          ) : balancesQuery.isLoading ? (
+            <LoadingState label="جارٍ تحميل أرصدة الجرد..." />
+          ) : balancesQuery.isError ? (
+            <ErrorState
+              title="تعذر تحميل أرصدة المخزون"
+              message="تأكد من تشغيل PostgreSQL والاتصال بالخادم المحلي."
+              onRetry={() => void balancesQuery.refetch()}
+            />
+          ) : rows.length > 0 ? (
+            <DataTable
+              columns={columns}
+              data={rows}
+              rowKey={(r) => `${r.productId}-${r.locationCode}`}
+            />
+          ) : (
+            <EmptyState
+              icon={ClipboardCheck}
+              title="لا توجد أصناف لجردها بعد"
+              description="أضف منتجات وأرصدة افتتاحية أولاً لبدء الجرد الفعلي."
+            />
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Post-Approval Impact Log Panel */}
+      {impactLog.length > 0 ? (
+        <Card className="border-emerald-500/40 bg-emerald-500/5">
+          <CardHeader className="pb-3">
+            <CardTitle className="flex items-center gap-2 text-lg text-emerald-700 dark:text-emerald-300">
+              <CheckCircle2 className="h-5 w-5" />
+              <span>بيان آثار التسويات المعتمدة في هذه الجلسة</span>
+            </CardTitle>
+            <CardDescription>
+              يوضح كل صنف تم اعتماده: الرصيد قبل ← بعد، الفرق المسجّل، وسبب التسوية.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            {impactLog.map((entry) => (
+              <div
+                key={entry.id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-background p-3 text-sm"
+              >
+                <div>
+                  <span className="font-bold">{entry.productNameAr}</span>{' '}
+                  <span className="text-xs text-muted-foreground">
+                    ({LOCATION_LABELS[entry.locationCode] ?? entry.locationCode})
+                  </span>
+                  <div className="text-xs text-muted-foreground">
+                    السبب: {entry.reasonAr} • {formatCairoDateTime(entry.at)}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-xs tabular-nums">
+                    {entry.beforeQty} ← {entry.afterQty}
+                  </span>
+                  <Badge variant={entry.varianceQty === 0 ? 'success' : 'warning'} dir="ltr">
+                    {entry.varianceQty > 0 ? `+${entry.varianceQty}` : entry.varianceQty}
+                  </Badge>
+                </div>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      ) : null}
+    </div>
   );
 }
 
@@ -195,12 +338,67 @@ interface LiveProfitResponse {
   };
 }
 
+type ReportPeriod = 'DAILY' | 'MONTHLY' | 'YEARLY' | 'CUSTOM';
+
+function getPeriodDates(period: ReportPeriod): { from: string; to: string } {
+  const now = new Date();
+  const yyyy = now.getFullYear();
+  const mm = String(now.getMonth() + 1).padStart(2, '0');
+  const dd = String(now.getDate()).padStart(2, '0');
+  const today = `${yyyy}-${mm}-${dd}`;
+  if (period === 'DAILY') return { from: today, to: today };
+  if (period === 'MONTHLY') return { from: `${yyyy}-${mm}-01`, to: today };
+  if (period === 'YEARLY') return { from: `${yyyy}-01-01`, to: today };
+  return { from: '', to: '' };
+}
+
 export function ReportsScreen(): React.JSX.Element {
   const token = useAuthStore((state) => state.token);
   const pushToast = useToastStore((state) => state.pushToast);
 
-  const [fromDate, setFromDate] = React.useState('');
-  const [toDate, setToDate] = React.useState('');
+  const [period, setPeriod] = React.useState<ReportPeriod>('DAILY');
+  const initialDates = React.useMemo(() => getPeriodDates('DAILY'), []);
+  const [fromDate, setFromDate] = React.useState(initialDates.from);
+  const [toDate, setToDate] = React.useState(initialDates.to);
+
+  const handleSelectPeriod = (next: ReportPeriod) => {
+    setPeriod(next);
+    if (next !== 'CUSTOM') {
+      const range = getPeriodDates(next);
+      setFromDate(range.from);
+      setToDate(range.to);
+    }
+  };
+
+  const periodTitleMap: Record<ReportPeriod, string> = {
+    DAILY: 'تقرير الجرد والأرباح اليومي',
+    MONTHLY: 'تقرير الجرد والأرباح الشهري',
+    YEARLY: 'تقرير الجرد والأرباح السنوي',
+    CUSTOM: 'تقرير الجرد والأرباح (فترة مخصصة)',
+  };
+
+  const periodExplainMap: Record<ReportPeriod, { what: string; how: string; decision: string }> = {
+    DAILY: {
+      what: 'يجمع كل فواتير البيع والصيانة اللي اتأكدت النهارده بس.',
+      how: 'بيحسب اللي دخل لك، يطرح تكلفة البضاعة اللي اتباعت النهارده فعلاً، وبعدين يطرح مصاريف النهارده (كهرباء، نثريات، إلخ).',
+      decision: 'تراجع بيه الدرج آخر اليوم وتعرف كسبت كام صافي النهارده.',
+    },
+    MONTHLY: {
+      what: 'ملخص شامل لكل شغل الشهر الحالي من يوم 1 لحد النهارده.',
+      how: 'بيضم كل المبيعات والصيانة والمصاريف المسجّلة خلال الشهر بدون ما يحسب مشتريات البضاعة مرتين (بتتحسب فقط لما تتباع).',
+      decision: 'تقارن بيه الإيجار والرواتب والمصاريف الثابتة مع مكسب المحل في الشهر.',
+    },
+    YEARLY: {
+      what: 'صورة كاملة لأداء المحل خلال السنة الحالية من أول يناير لحد النهارده.',
+      how: 'يجمع صافي الإيرادات وتكلفة البضاعة المباعة والمصروفات طوال السنة عشان تشوف إجمالي مكسبك الحقيقي.',
+      decision: 'تخطط بيه لتوسيع المحل، شراء بضاعة، أو معرفة هل السنة أفضل من اللي قبلها.',
+    },
+    CUSTOM: {
+      what: 'تقرير مخصص لأي فترتين تاريخ إنت تختارهم بنفسك.',
+      how: 'يطبّق نفس معادلة الربح (اللي دخل − تكلفة اللي اتباع − المصاريف) على المدة المحددة فقط.',
+      decision: 'مفيد لمراجعة موسم معين أو تصفية حساب مع شريك.',
+    },
+  };
 
   const profitQuery = useQuery({
     queryKey: ['reports-live-profit', fromDate, toDate, token],
@@ -245,11 +443,11 @@ export function ReportsScreen(): React.JSX.Element {
           <div>
             <CardTitle className="flex items-center gap-2.5">
               <BarChart3 className="h-6 w-6 text-primary" />
-              <span>مركز التقارير التشغيلية (OWNER فقط)</span>
+              <span>مركز التقارير والجرد الدوري (OWNER فقط)</span>
             </CardTitle>
             <CardDescription>
-              أرقام حية من PostgreSQL بدون إنترنت — صافي الربح يحسب تكلفة البضاعة المباعة فقط بدون
-              ازدواج حساب المشتريات (FR-REP-03).
+              اختر جرد يومي أو شهري أو سنوي — الأرقام حية من PostgreSQL وصافي الربح يحسب تكلفة
+              البضاعة المباعة فقط بدون ازدواج حساب المشتريات (FR-REP-03).
             </CardDescription>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -259,11 +457,49 @@ export function ReportsScreen(): React.JSX.Element {
             </Button>
             <Button size="lg" onClick={() => window.print()}>
               <Printer className="h-5 w-5" />
-              <span>طباعة التقرير</span>
+              <span>طباعة التقرير (A4)</span>
             </Button>
           </div>
         </CardHeader>
         <CardContent className="space-y-5">
+          {/* Quick Daily / Monthly / Yearly Period Switcher */}
+          <div className="flex flex-wrap items-center gap-2">
+            {(
+              [
+                { key: 'DAILY', label: 'جرد يومي' },
+                { key: 'MONTHLY', label: 'جرد شهري' },
+                { key: 'YEARLY', label: 'جرد سنوي' },
+                { key: 'CUSTOM', label: 'فترة مخصصة' },
+              ] as Array<{ key: ReportPeriod; label: string }>
+            ).map((opt) => (
+              <Button
+                key={opt.key}
+                type="button"
+                variant={period === opt.key ? 'default' : 'outline'}
+                onClick={() => handleSelectPeriod(opt.key)}
+              >
+                {opt.label}
+              </Button>
+            ))}
+          </div>
+
+          {/* Plain-Arabic Explanation of the Selected Stocktake Period */}
+          <div className="space-y-1.5 rounded-xl border border-primary/25 bg-primary/5 p-4 text-sm">
+            <p className="font-bold text-primary">إزاي تقرأ {periodTitleMap[period]}؟</p>
+            <p className="text-foreground/90">
+              <span className="font-bold">• بيعرض إيه؟ </span>
+              {periodExplainMap[period].what}
+            </p>
+            <p className="text-foreground/90">
+              <span className="font-bold">• بيتحسب إزاي؟ </span>
+              {periodExplainMap[period].how}
+            </p>
+            <p className="text-foreground/90">
+              <span className="font-bold">• يفيدك في إيه؟ </span>
+              {periodExplainMap[period].decision}
+            </p>
+          </div>
+
           <div className="flex flex-wrap items-end gap-3">
             <div className="space-y-1">
               <label htmlFor="rep-from" className="text-sm font-semibold">
@@ -274,7 +510,10 @@ export function ReportsScreen(): React.JSX.Element {
                 type="date"
                 dir="ltr"
                 value={fromDate}
-                onChange={(e) => setFromDate(e.target.value)}
+                onChange={(e) => {
+                  setPeriod('CUSTOM');
+                  setFromDate(e.target.value);
+                }}
                 className="w-44"
               />
             </div>
@@ -287,15 +526,18 @@ export function ReportsScreen(): React.JSX.Element {
                 type="date"
                 dir="ltr"
                 value={toDate}
-                onChange={(e) => setToDate(e.target.value)}
+                onChange={(e) => {
+                  setPeriod('CUSTOM');
+                  setToDate(e.target.value);
+                }}
                 className="w-44"
               />
             </div>
           </div>
 
           <A4PreviewFrame
-            title="تقرير الأرباح التشغيلية والملخص الدوري"
-            subtitle={`عدد الفواتير المؤكدة: ${profitQuery.data?.invoiceCount ?? 0}`}
+            title={periodTitleMap[period]}
+            subtitle={`الفترة: ${fromDate || 'البداية'} ← ${toDate || 'اليوم'} • عدد الفواتير المؤكدة: ${profitQuery.data?.invoiceCount ?? 0}`}
           >
             {!token ? (
               <p className="text-sm text-slate-700">
@@ -310,30 +552,85 @@ export function ReportsScreen(): React.JSX.Element {
                 onRetry={() => void profitQuery.refetch()}
               />
             ) : report ? (
-              <div className="space-y-3 text-sm">
-                <div className="flex justify-between border-b border-slate-200 pb-2">
-                  <span>صافي إيرادات المبيعات والصيانة (الأساسي)</span>
-                  <span className="font-bold">{formatCurrencyEgp(report.netBaseRevenue)}</span>
+              <div className="space-y-4 text-sm">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <div className="rounded-lg border border-slate-300 bg-slate-50 p-3">
+                    <p className="text-xs text-slate-600">كل اللي دخل (بيع + صيانة)</p>
+                    <p className="mt-1 text-lg font-black tabular-nums">
+                      {formatCurrencyEgp(report.netBaseRevenue)}
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-slate-300 bg-slate-50 p-3">
+                    <p className="text-xs text-slate-600">تكلفة البضاعة + المصاريف</p>
+                    <p className="mt-1 text-lg font-black text-red-700 tabular-nums">
+                      {formatCurrencyEgp(report.cogsFrozenIssueCost + report.operatingExpenses)}
+                    </p>
+                  </div>
+                  <div className="rounded-lg border-2 border-emerald-600 bg-emerald-50 p-3">
+                    <p className="text-xs text-emerald-800">صافي المكسب المتبقي</p>
+                    <p className="mt-1 text-lg font-black text-emerald-800 tabular-nums">
+                      {formatCurrencyEgp(report.netOperationalProfit)}
+                    </p>
+                  </div>
                 </div>
-                <div className="flex justify-between border-b border-slate-200 pb-2">
-                  <span>تكلفة البضاعة المباعة (COGS مجمّدة)</span>
-                  <span className="font-bold text-red-700">
-                    - {formatCurrencyEgp(report.cogsFrozenIssueCost)}
-                  </span>
-                </div>
-                <div className="flex justify-between border-b border-slate-300 pb-2 text-base font-bold">
-                  <span>مجمل الربح</span>
-                  <span>{formatCurrencyEgp(report.grossProfit)}</span>
-                </div>
-                <div className="flex justify-between border-b border-slate-200 pb-2">
-                  <span>المصروفات التشغيلية (إيجار، كهرباء، نثريات...)</span>
-                  <span className="font-bold text-red-700">
-                    - {formatCurrencyEgp(report.operatingExpenses)}
-                  </span>
-                </div>
-                <div className="flex justify-between rounded-lg bg-slate-100 p-3 text-lg font-extrabold">
-                  <span>صافي الربح التشغيلي</span>
-                  <span>{formatCurrencyEgp(report.netOperationalProfit)}</span>
+
+                <div className="space-y-2.5">
+                  <div className="flex justify-between gap-2 border-b border-slate-200 pb-2">
+                    <div>
+                      <div className="font-semibold">صافي إيرادات المبيعات والصيانة (الأساسي)</div>
+                      <div className="text-[11px] text-slate-500">
+                        كل الفلوس اللي دخلت من فواتير البيع والصيانة المؤكدة (بعد المرتجعات).
+                      </div>
+                    </div>
+                    <span className="shrink-0 font-bold">
+                      {formatCurrencyEgp(report.netBaseRevenue)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-2 border-b border-slate-200 pb-2">
+                    <div>
+                      <div className="font-semibold">تكلفة البضاعة المباعة (COGS مجمّدة)</div>
+                      <div className="text-[11px] text-slate-500">
+                        ثمن البضاعة وقطع الغيار اللي اتباعت أو اتركبت فعلاً — البضاعة اللي لسه في
+                        المخزن مش بتتخصم هنا.
+                      </div>
+                    </div>
+                    <span className="shrink-0 font-bold text-red-700">
+                      - {formatCurrencyEgp(report.cogsFrozenIssueCost)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-2 border-b border-slate-300 pb-2 text-base font-bold">
+                    <div>
+                      <div>مجمل الربح</div>
+                      <div className="text-[11px] font-normal text-slate-500">
+                        مكسب البيع والصيانة قبل ما تشيل مصاريف المحل.
+                      </div>
+                    </div>
+                    <span className="shrink-0">{formatCurrencyEgp(report.grossProfit)}</span>
+                  </div>
+                  <div className="flex justify-between gap-2 border-b border-slate-200 pb-2">
+                    <div>
+                      <div className="font-semibold">
+                        المصروفات التشغيلية (إيجار، كهرباء، نثريات...)
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        كل الفلوس اللي طلعت من الخزينة كمصاريف خلال الفترة دي.
+                      </div>
+                    </div>
+                    <span className="shrink-0 font-bold text-red-700">
+                      - {formatCurrencyEgp(report.operatingExpenses)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-2 rounded-lg bg-slate-100 p-3 text-lg font-extrabold">
+                    <div>
+                      <div>صافي الربح التشغيلي</div>
+                      <div className="text-[11px] font-normal text-slate-600">
+                        المبلغ الحقيقي اللي فضل في جيبك بعد البضاعة والمصاريف.
+                      </div>
+                    </div>
+                    <span className="shrink-0">
+                      {formatCurrencyEgp(report.netOperationalProfit)}
+                    </span>
+                  </div>
                 </div>
               </div>
             ) : null}

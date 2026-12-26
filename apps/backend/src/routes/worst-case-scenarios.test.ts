@@ -67,6 +67,10 @@ describe('Comprehensive Worst-Case Scenario Suite (All ERP Invariants)', () => {
       .set('Authorization', `Bearer ${staffToken}`)
       .expect(403);
     await request(app)
+      .get('/api/v1/reports/dashboard-analytics?days=30')
+      .set('Authorization', `Bearer ${staffToken}`)
+      .expect(403);
+    await request(app)
       .post('/api/v1/settings/backup-now')
       .set('Authorization', `Bearer ${staffToken}`)
       .send({ passphrase: 'secretpassword' })

@@ -4,7 +4,9 @@ import { Layers, Plus, Printer, Trash2, Wrench, X } from 'lucide-react';
 import type { ProductDto } from '@modern-store/shared-types';
 import { DataTable, type DataTableColumn } from '@/components/shared/data-table';
 import { FormField } from '@/components/shared/form-field';
-import { ThermalPreviewFrame } from '@/components/shared/print-preview-frames';
+import { NumberStepper } from '@/components/shared/number-stepper';
+import { StandardThermalReceipt } from '@/components/shared/print-preview-frames';
+import { ProductPickerGrid } from '@/components/shared/product-picker-grid';
 import { EmptyState, ErrorState, LoadingState } from '@/components/shared/states';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -15,6 +17,16 @@ import { apiRequest } from '@/lib/api-client';
 import { formatCurrencyEgp } from '@/lib/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useToastStore } from '@/stores/toast.store';
+
+interface BomTemplateRow {
+  id: string;
+  nameAr: string;
+  finishedProductId: string;
+  finishedProductNameAr: string;
+  version: number;
+  isActive: boolean;
+  lines: Array<{ componentProductId: string; componentNameAr: string; standardQty: number }>;
+}
 
 interface AssemblyOrderRow {
   id: string;
@@ -49,8 +61,6 @@ export function AssemblyOrdersScreen(): React.JSX.Element {
   const [finishedProductId, setFinishedProductId] = React.useState('');
   const [outputQty, setOutputQty] = React.useState('1');
   const [laborCostAmount, setLaborCostAmount] = React.useState('0');
-  const [compProductId, setCompProductId] = React.useState('');
-  const [compQty, setCompQty] = React.useState('1');
   const [componentsCart, setComponentsCart] = React.useState<AssemblyCartItem[]>([]);
 
   const ordersQuery = useQuery({
@@ -71,23 +81,55 @@ export function AssemblyOrdersScreen(): React.JSX.Element {
     },
   });
 
+  const templatesQuery = useQuery({
+    queryKey: ['bom-templates', token],
+    enabled: Boolean(token) && showNewOrder,
+    queryFn: async () => {
+      const data = await apiRequest<{ templates: BomTemplateRow[] }>('/assembly/templates', {
+        token,
+      });
+      return data.templates;
+    },
+  });
+
+  const [selectedTemplateId, setSelectedTemplateId] = React.useState('');
+
+  const handleLoadTemplate = (templateId: string) => {
+    setSelectedTemplateId(templateId);
+    const tpl = (templatesQuery.data ?? []).find((t) => t.id === templateId);
+    if (!tpl) return;
+    const multiplier = Math.max(1, Number(outputQty) || 1);
+    setFinishedProductId(tpl.finishedProductId);
+    setComponentsCart(
+      tpl.lines.map((l) => ({
+        productId: l.componentProductId,
+        productNameAr: l.componentNameAr,
+        actualQty: l.standardQty * multiplier,
+      })),
+    );
+    pushToast({
+      title: `تم تحميل القالب: ${tpl.nameAr}`,
+      description: `تمت تعبئة الجهاز النهائي و(${tpl.lines.length}) مكوّن تلقائياً.`,
+      variant: 'info',
+      impacts: [
+        { area: 'نموذج التجميع', detail: 'راجع الكميات واضغط "تم التجميع" للتنفيذ الفعلي' },
+        { area: 'المخزون', detail: 'لم يُخصم أي مخزون بعد — الخصم يتم عند التأكيد فقط' },
+      ],
+    });
+  };
+
   const products = productsQuery.data ?? [];
 
-  const addComponentToCart = () => {
-    const prod = products.find((p) => p.id === compProductId);
-    if (!prod) return;
-    const qtyToAdd = Math.max(0.001, Number(compQty) || 1);
+  const addComponentDirect = (prod: ProductDto) => {
     setComponentsCart((prev) => {
       const existing = prev.find((c) => c.productId === prod.id);
       if (existing) {
         return prev.map((c) =>
-          c.productId === prod.id ? { ...c, actualQty: c.actualQty + qtyToAdd } : c,
+          c.productId === prod.id ? { ...c, actualQty: c.actualQty + 1 } : c,
         );
       }
-      return [...prev, { productId: prod.id, productNameAr: prod.nameAr, actualQty: qtyToAdd }];
+      return [...prev, { productId: prod.id, productNameAr: prod.nameAr, actualQty: 1 }];
     });
-    setCompProductId('');
-    setCompQty('1');
   };
 
   const completeMutation = useMutation({
@@ -119,9 +161,22 @@ export function AssemblyOrdersScreen(): React.JSX.Element {
       void queryClient.invalidateQueries({ queryKey: ['inventory-movements'] });
       pushToast({
         title: `تم إتمام أمر التجميع ${data.order.code}`,
-        description:
-          'تم فتح سند التجميع جاهزاً للطباعة. عند بيع الجهاز المجمّع يظهر في مبيعات اليوم (ERP-21).',
+        description: 'تم فتح سند التجميع جاهزاً للطباعة.',
         variant: 'success',
+        impacts: [
+          {
+            area: 'مخزون المكونات',
+            detail: 'تم خصم كل المكونات المستخدمة في التجميع مرة واحدة',
+          },
+          {
+            area: 'مخزون الأجهزة المجمّعة',
+            detail: `تمت إضافة (${data.order.outputQty}) جهاز مجمّع جاهز للبيع`,
+          },
+          {
+            area: 'سند التجميع',
+            detail: `تم توليد السند التلقائي برقم ${data.order.code}`,
+          },
+        ],
       });
     },
     onError: (err: Error) => {
@@ -206,108 +261,168 @@ export function AssemblyOrdersScreen(): React.JSX.Element {
           ) : null}
         </CardHeader>
         <CardContent className="space-y-5">
+          {/* Plain-Arabic Explanation of What Assembly Does */}
+          <div className="space-y-1.5 rounded-xl border border-primary/25 bg-primary/5 p-4 text-sm">
+            <p className="font-bold text-primary">يعني إيه &quot;تجميع جهاز&quot;؟ (مثال بسيط)</p>
+            <p className="text-foreground/90">
+              مثلاً لو هتجمع <strong>كمبروسر هواء</strong> في الورشة من قطع عندك:{' '}
+              <strong>رأس كمبروسر + موتور + خزان</strong>.
+            </p>
+            <p className="text-foreground/90">
+              السيستم بيعمل حاجتين مرة واحدة: <strong>يخصم القطع دي من المخزن</strong>، و
+              <strong>يزوّد لك كمبروسر جاهز للبيع</strong>. ولما تبيعه بعد كده، بيتخصم الكمبروسر
+              الجاهز بس (عمر القطع ما تتخصم مرتين).
+            </p>
+          </div>
+
           {showNewOrder ? (
-            <div className="space-y-4 rounded-xl border border-border bg-background p-4">
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-                <FormField id="asm-fin" label="المنتج النهائي المجمّع" required>
-                  <Select
-                    id="asm-fin"
-                    value={finishedProductId}
-                    onChange={(e) => setFinishedProductId(e.target.value)}
-                    options={[
-                      { value: '', label: 'اختر المنتج النهائي...' },
-                      ...products.map((p) => ({
-                        value: p.id,
-                        label: `${p.nameAr} (${p.internalCode})`,
-                      })),
-                    ]}
-                  />
-                </FormField>
-                <FormField id="asm-out-qty" label="الكمية المنتجة" required>
-                  <Input
-                    id="asm-out-qty"
-                    type="number"
-                    min={1}
-                    step="1"
-                    value={outputQty}
-                    onChange={(e) => setOutputQty(e.target.value)}
-                  />
-                </FormField>
-                <FormField id="asm-labor" label="تكلفة مصنعية التجميع (ج.م)">
-                  <Input
+            <div className="space-y-5 rounded-xl border-2 border-primary/30 bg-background p-4">
+              {/* Step 1: Finished Device (or load saved BOM template) */}
+              <div className="space-y-3">
+                <p className="flex items-center gap-2 text-base font-bold text-primary">
+                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary text-xs text-white">
+                    1
+                  </span>
+                  <span>اختار الجهاز النهائي اللي بتجمّعه (أو حمّل قالب جاهز)</span>
+                </p>
+                {(templatesQuery.data ?? []).length > 0 ? (
+                  <FormField
+                    id="asm-tpl"
+                    label="تحميل سريع من قالب تجميع محفوظ (اختياري)"
+                    hint="يملى الجهاز النهائي وكل مكوناته تلقائياً بضغطة واحدة"
+                  >
+                    <Select
+                      id="asm-tpl"
+                      value={selectedTemplateId}
+                      onChange={(e) => handleLoadTemplate(e.target.value)}
+                      options={[
+                        { value: '', label: 'اختر قالباً محفوظاً لتعبئة المكونات تلقائياً...' },
+                        ...(templatesQuery.data ?? []).map((t) => ({
+                          value: t.id,
+                          label: `${t.nameAr} (v${t.version}) — ${t.lines.length} مكونات`,
+                        })),
+                      ]}
+                    />
+                  </FormField>
+                ) : null}
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                  <FormField id="asm-fin" label="الجهاز النهائي (هيضاف للمخزن)" required>
+                    <Select
+                      id="asm-fin"
+                      value={finishedProductId}
+                      onChange={(e) => setFinishedProductId(e.target.value)}
+                      options={[
+                        { value: '', label: 'اختر الجهاز النهائي...' },
+                        ...products.map((p) => ({
+                          value: p.id,
+                          label: `${p.nameAr} (${p.internalCode})`,
+                        })),
+                      ]}
+                    />
+                  </FormField>
+                  <FormField id="asm-out-qty" label="عدد الأجهزة اللي هتتجمّع" required>
+                    <NumberStepper
+                      id="asm-out-qty"
+                      ariaLabel="عدد الأجهزة المنتجة"
+                      min={1}
+                      value={Number(outputQty || 1)}
+                      onChange={(next) => setOutputQty(String(next))}
+                      className="w-full justify-between"
+                    />
+                  </FormField>
+                  <FormField
                     id="asm-labor"
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    value={laborCostAmount}
-                    onChange={(e) => setLaborCostAmount(e.target.value)}
-                  />
-                </FormField>
+                    label="مصنعية التجميع (اختياري — ج.م)"
+                    hint="تضاف على تكلفة الجهاز"
+                  >
+                    <Input
+                      id="asm-labor"
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      value={laborCostAmount}
+                      onChange={(e) => setLaborCostAmount(e.target.value)}
+                    />
+                  </FormField>
+                </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-3 border-t border-border pt-4 md:grid-cols-4">
-                <div className="md:col-span-2">
-                  <Select
-                    aria-label="اختر مكوّناً لإضافته"
-                    value={compProductId}
-                    onChange={(e) => setCompProductId(e.target.value)}
-                    options={[
-                      { value: '', label: 'اختر مكوّناً لإضافته لسلة التجميع...' },
-                      ...products.map((p) => ({
-                        value: p.id,
-                        label: `${p.nameAr} (متاح: ${p.availableQty})`,
-                      })),
-                    ]}
-                  />
-                </div>
-                <Input
-                  type="number"
-                  min={0.001}
-                  step="any"
-                  value={compQty}
-                  onChange={(e) => setCompQty(e.target.value)}
-                  placeholder="الكمية"
+              {/* Step 2: Searchable Product Picker Grid for Components */}
+              <div className="space-y-3 border-t border-border pt-4">
+                <p className="flex items-center gap-2 text-base font-bold text-primary">
+                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary text-xs text-white">
+                    2
+                  </span>
+                  <span>ابحث واضغط على القطع اللي ركبتها (هتتخصم من المخزن)</span>
+                </p>
+
+                <ProductPickerGrid
+                  products={products}
+                  selectedCounts={Object.fromEntries(
+                    componentsCart.map((c) => [c.productId, c.actualQty]),
+                  )}
+                  onSelect={addComponentDirect}
+                  searchPlaceholder="ابحث باسم القطعة أو الكود لإضافتها لأمر التجميع..."
                 />
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={!compProductId}
-                  onClick={addComponentToCart}
-                >
-                  <Plus className="h-4 w-4" />
-                  <span>إضافة مكوّن</span>
-                </Button>
+
+                {componentsCart.length > 0 ? (
+                  <div className="space-y-2 rounded-lg border border-border bg-muted/20 p-3 text-sm">
+                    <div className="font-bold">
+                      المكونات اللي هتتخصم من المخزن ({componentsCart.length}):
+                    </div>
+                    {componentsCart.map((c) => (
+                      <div
+                        key={c.productId}
+                        className="flex flex-wrap items-center justify-between gap-2"
+                      >
+                        <span className="font-semibold">{c.productNameAr}</span>
+                        <div className="flex items-center gap-2">
+                          <NumberStepper
+                            size="sm"
+                            ariaLabel={`كمية ${c.productNameAr}`}
+                            min={1}
+                            value={c.actualQty}
+                            onChange={(nextQty) =>
+                              setComponentsCart((prev) =>
+                                prev.map((item) =>
+                                  item.productId === c.productId
+                                    ? { ...item, actualQty: nextQty }
+                                    : item,
+                                ),
+                              )
+                            }
+                          />
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            onClick={() =>
+                              setComponentsCart((prev) =>
+                                prev.filter((item) => item.productId !== c.productId),
+                              )
+                            }
+                          >
+                            <Trash2 className="h-4 w-4 text-destructive" />
+                          </Button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs text-muted-foreground">
+                    لم يتم إضافة مكونات بعد — اضغط على قطعة من الشبكة أعلاه.
+                  </p>
+                )}
               </div>
 
-              {componentsCart.length > 0 ? (
-                <div className="space-y-2 rounded-lg border border-border p-3 text-sm">
-                  <div className="font-bold">
-                    مكونات التجميع المختارة ({componentsCart.length}):
-                  </div>
-                  {componentsCart.map((c) => (
-                    <div key={c.productId} className="flex items-center justify-between gap-2">
-                      <span>{c.productNameAr}</span>
-                      <div className="flex items-center gap-2">
-                        <Badge variant="neutral">الكمية: {c.actualQty}</Badge>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          onClick={() =>
-                            setComponentsCart((prev) =>
-                              prev.filter((item) => item.productId !== c.productId),
-                            )
-                          }
-                        >
-                          <Trash2 className="h-4 w-4 text-destructive" />
-                        </Button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : null}
-
-              <div className="flex justify-end">
+              {/* Step 3: Confirm */}
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
+                <p className="flex items-center gap-2 text-sm font-bold text-foreground">
+                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary text-xs text-white">
+                    3
+                  </span>
+                  <span>اضغط للتنفيذ: خصم المكونات وإضافة ({outputQty || 1}) جهاز جاهز للمخزن</span>
+                </p>
                 <Button
                   size="lg"
                   disabled={
@@ -317,7 +432,7 @@ export function AssemblyOrdersScreen(): React.JSX.Element {
                 >
                   {completeMutation.isPending
                     ? 'جارٍ التجميع...'
-                    : 'تأكيد إتمام التجميع وإصدار السند'}
+                    : 'تم التجميع — إضافة الجهاز وإصدار السند'}
                 </Button>
               </div>
             </div>
@@ -351,48 +466,36 @@ export function AssemblyOrdersScreen(): React.JSX.Element {
 
       {selectedOrder ? (
         <div className="space-y-4">
-          <ThermalPreviewFrame title={`سند / فاتورة تجميع — ${selectedOrder.code}`}>
-            <div className="space-y-1.5 text-right text-xs">
-              <div className="flex justify-between">
-                <span className="font-bold">رقم الأمر:</span>
-                <span dir="ltr">{selectedOrder.code}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="font-bold">الكمية المنتجة:</span>
-                <span>{selectedOrder.outputQty}</span>
-              </div>
-              <div className="my-2 border-t border-dashed border-slate-400" />
-              <div className="font-bold">المكونات المصروفة:</div>
-              {selectedOrder.components.map((c, idx) => (
-                <div key={idx} className="flex justify-between">
-                  <span>
-                    {c.productNameAr} × {c.actualQty}
-                  </span>
-                  {role === 'OWNER' && c.lineCost !== undefined ? (
-                    <span>{formatCurrencyEgp(c.lineCost)}</span>
-                  ) : null}
-                </div>
-              ))}
-              {role === 'OWNER' ? (
-                <>
-                  <div className="my-2 border-t border-dashed border-slate-400" />
-                  <div className="flex justify-between">
-                    <span>مصنعية التجميع:</span>
-                    <span>{formatCurrencyEgp(selectedOrder.laborCostAmount)}</span>
-                  </div>
-                  <div className="flex justify-between font-bold">
-                    <span>إجمالي التكلفة:</span>
-                    <span>{formatCurrencyEgp(selectedOrder.totalOutputCost)}</span>
-                  </div>
-                  <div className="flex justify-between font-bold">
-                    <span>تكلفة الوحدة:</span>
-                    <span>{formatCurrencyEgp(selectedOrder.unitOutputCost)}</span>
-                  </div>
-                </>
-              ) : null}
-            </div>
-          </ThermalPreviewFrame>
-          <div className="flex gap-2">
+          <StandardThermalReceipt
+            previewTitle={`سند / فاتورة تجميع — ${selectedOrder.code}`}
+            docTitle="سند تجميع جهاز"
+            docCode={selectedOrder.code}
+            deviceSummary={`الكمية المنتجة: ${selectedOrder.outputQty}`}
+            items={[
+              ...selectedOrder.components.map((c) => ({
+                name: c.productNameAr,
+                qty: c.actualQty,
+                unitPrice:
+                  role === 'OWNER' && c.lineCost !== undefined && c.actualQty > 0
+                    ? c.lineCost / c.actualQty
+                    : 0,
+                lineTotal: role === 'OWNER' && c.lineCost !== undefined ? c.lineCost : 0,
+              })),
+              ...(role === 'OWNER' && selectedOrder.laborCostAmount > 0
+                ? [
+                    {
+                      name: 'مصنعية التجميع',
+                      qty: 1,
+                      unitPrice: selectedOrder.laborCostAmount,
+                      lineTotal: selectedOrder.laborCostAmount,
+                    },
+                  ]
+                : []),
+            ]}
+            totalAmount={role === 'OWNER' ? selectedOrder.totalOutputCost : 0}
+            footerNote="تم صرف المكونات مرة واحدة وإضافة الجهاز المجمّع للمخزن جاهزاً للبيع."
+          />
+          <div className="flex gap-2 print:hidden">
             <Button size="lg" className="flex-1" onClick={() => window.print()}>
               <Printer className="h-5 w-5" />
               <span>طباعة السند</span>
@@ -407,15 +510,6 @@ export function AssemblyOrdersScreen(): React.JSX.Element {
   );
 }
 
-interface BomTemplateRow {
-  id: string;
-  nameAr: string;
-  finishedProductNameAr: string;
-  version: number;
-  isActive: boolean;
-  lines: Array<{ componentNameAr: string; standardQty: number }>;
-}
-
 export function BomTemplatesScreen(): React.JSX.Element {
   const token = useAuthStore((state) => state.token);
   const pushToast = useToastStore((state) => state.pushToast);
@@ -424,8 +518,9 @@ export function BomTemplatesScreen(): React.JSX.Element {
   const [showForm, setShowForm] = React.useState(false);
   const [nameAr, setNameAr] = React.useState('');
   const [finishedProductId, setFinishedProductId] = React.useState('');
-  const [compProductId, setCompProductId] = React.useState('');
-  const [compQty, setCompQty] = React.useState('1');
+  const [templateLines, setTemplateLines] = React.useState<
+    Array<{ componentProductId: string; componentNameAr: string; standardQty: number }>
+  >([]);
 
   const templatesQuery = useQuery({
     queryKey: ['bom-templates', token],
@@ -447,6 +542,23 @@ export function BomTemplatesScreen(): React.JSX.Element {
     },
   });
 
+  const products = productsQuery.data ?? [];
+
+  const addTemplateLineDirect = (prod: ProductDto) => {
+    setTemplateLines((prev) => {
+      const existing = prev.find((l) => l.componentProductId === prod.id);
+      if (existing) {
+        return prev.map((l) =>
+          l.componentProductId === prod.id ? { ...l, standardQty: l.standardQty + 1 } : l,
+        );
+      }
+      return [
+        ...prev,
+        { componentProductId: prod.id, componentNameAr: prod.nameAr, standardQty: 1 },
+      ];
+    });
+  };
+
   const createMutation = useMutation({
     mutationFn: () =>
       apiRequest<{ messageAr: string }>('/assembly/templates', {
@@ -455,31 +567,43 @@ export function BomTemplatesScreen(): React.JSX.Element {
         body: JSON.stringify({
           nameAr: nameAr.trim(),
           finishedProductId,
-          lines: [{ componentProductId: compProductId, standardQty: Number(compQty) || 1 }],
+          lines: templateLines.map((l) => ({
+            componentProductId: l.componentProductId,
+            standardQty: l.standardQty,
+          })),
         }),
       }),
     onSuccess: (data) => {
+      const savedName = nameAr.trim();
       setShowForm(false);
       setNameAr('');
       setFinishedProductId('');
-      setCompProductId('');
-      setCompQty('1');
+      setTemplateLines([]);
       void queryClient.invalidateQueries({ queryKey: ['bom-templates'] });
-      pushToast({ title: data.messageAr, variant: 'success' });
+      pushToast({
+        title: data.messageAr,
+        variant: 'success',
+        impacts: [
+          {
+            area: 'قوالب التجميع',
+            detail: `تم حفظ قالب "${savedName}" ومتاح الآن للتحميل في أوامر التجميع`,
+          },
+          { area: 'المخزون', detail: 'لم يُخصم أي مخزون (القالب مجرد وصفة محفوظة)' },
+        ],
+      });
     },
     onError: (err: Error) => {
       pushToast({ title: 'تعذر حفظ القالب', description: err.message, variant: 'danger' });
     },
   });
 
-  const products = productsQuery.data ?? [];
   const columns: DataTableColumn<BomTemplateRow>[] = [
     {
       key: 'name',
       header: 'اسم القالب',
       cell: (r) => <span className="font-bold">{r.nameAr}</span>,
     },
-    { key: 'fin', header: 'المنتج النهائي', cell: (r) => r.finishedProductNameAr },
+    { key: 'fin', header: 'الجهاز النهائي', cell: (r) => r.finishedProductNameAr },
     {
       key: 'ver',
       header: 'الإصدار',
@@ -488,9 +612,12 @@ export function BomTemplatesScreen(): React.JSX.Element {
     },
     {
       key: 'lines',
-      header: 'عدد المكونات',
-      align: 'center',
-      cell: (r) => <span className="tabular-nums">{r.lines.length}</span>,
+      header: 'المكونات القياسية',
+      cell: (r) => (
+        <div className="text-xs text-muted-foreground">
+          {r.lines.map((l) => `${l.standardQty} × ${l.componentNameAr}`).join(' • ')}
+        </div>
+      ),
     },
   ];
 
@@ -500,11 +627,10 @@ export function BomTemplatesScreen(): React.JSX.Element {
         <div>
           <CardTitle className="flex items-center gap-2.5">
             <Layers className="h-6 w-6 text-primary" />
-            <span>مكونات التجميع (قوالب BOM)</span>
+            <span>قوالب التجميع (مكونات الأجهزة — BOM)</span>
           </CardTitle>
           <CardDescription>
-            قوالب مرقّمة بإصدارات (مثل كمبروسر مودرن 200 لتر). تعديل القالب لا يؤثر أبداً على أوامر
-            التجميع السابقة.
+            &quot;دفتر وصفات&quot; محفوظ لكل جهاز بتجمّعه كتير — توفّر وقتك في صفحة أوامر التجميع.
           </CardDescription>
         </div>
         {token ? (
@@ -515,55 +641,113 @@ export function BomTemplatesScreen(): React.JSX.Element {
         ) : null}
       </CardHeader>
       <CardContent className="space-y-5">
+        {/* Plain-Arabic Explanation Banner */}
+        <div className="space-y-1.5 rounded-xl border border-primary/25 bg-primary/5 p-4 text-sm">
+          <p className="font-bold text-primary">يعني إيه &quot;قالب التجميع&quot;؟</p>
+          <p className="text-foreground/90">
+            بدل ما كل مرة تجمّع فيها نفس الكمبروسر تختار قطعه واحدة واحدة، بتحفظ{' '}
+            <strong>الوصفة هنا مرة واحدة</strong> (مثال: كمبروسر مودرن 200 لتر = رأس + موتور + خزان
+            + 2 سير).
+          </p>
+          <p className="text-foreground/90">
+            • <strong>حفظ القالب لا يخصم أي مخزون</strong>.
+            <br />• بعدين لما تروح لصفحة <strong>أوامر التجميع</strong> هتلاقي قائمة &quot;تحميل
+            سريع من قالب محفوظ&quot; تملى لك كل القطع بضغطة واحدة!
+          </p>
+        </div>
+
         {showForm ? (
-          <div className="grid grid-cols-1 gap-4 rounded-xl border border-border bg-background p-4 md:grid-cols-2">
-            <FormField id="bom-name" label="اسم القالب" required>
-              <Input
-                id="bom-name"
-                value={nameAr}
-                onChange={(e) => setNameAr(e.target.value)}
-                placeholder="مثال: قالب كمبروسر مودرن 200 لتر"
+          <div className="space-y-4 rounded-xl border-2 border-primary/30 bg-background p-4">
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <FormField id="bom-name" label="اسم القالب" required>
+                <Input
+                  id="bom-name"
+                  value={nameAr}
+                  onChange={(e) => setNameAr(e.target.value)}
+                  placeholder="مثال: وصفة كمبروسر مودرن 200 لتر"
+                />
+              </FormField>
+              <FormField id="bom-fin" label="الجهاز النهائي" required>
+                <Select
+                  id="bom-fin"
+                  value={finishedProductId}
+                  onChange={(e) => setFinishedProductId(e.target.value)}
+                  options={[
+                    { value: '', label: 'اختر الجهاز النهائي...' },
+                    ...products.map((p) => ({ value: p.id, label: p.nameAr })),
+                  ]}
+                />
+              </FormField>
+            </div>
+
+            <div className="space-y-3 border-t border-border pt-4">
+              <p className="text-sm font-bold text-primary">
+                ابحث واضغط على القطع اللي بتدخل في تركيب الجهاز:
+              </p>
+              <ProductPickerGrid
+                products={products}
+                selectedCounts={Object.fromEntries(
+                  templateLines.map((l) => [l.componentProductId, l.standardQty]),
+                )}
+                onSelect={addTemplateLineDirect}
+                searchPlaceholder="ابحث باسم القطعة أو الكود لإضافتها للقالب..."
               />
-            </FormField>
-            <FormField id="bom-fin" label="المنتج النهائي" required>
-              <Select
-                id="bom-fin"
-                value={finishedProductId}
-                onChange={(e) => setFinishedProductId(e.target.value)}
-                options={[
-                  { value: '', label: 'اختر المنتج النهائي...' },
-                  ...products.map((p) => ({ value: p.id, label: p.nameAr })),
-                ]}
-              />
-            </FormField>
-            <FormField id="bom-comp" label="مكوّن قياسي" required>
-              <Select
-                id="bom-comp"
-                value={compProductId}
-                onChange={(e) => setCompProductId(e.target.value)}
-                options={[
-                  { value: '', label: 'اختر المكوّن...' },
-                  ...products.map((p) => ({ value: p.id, label: p.nameAr })),
-                ]}
-              />
-            </FormField>
-            <FormField id="bom-qty" label="الكمية القياسية" required>
-              <Input
-                id="bom-qty"
-                type="number"
-                min={0.001}
-                step="any"
-                value={compQty}
-                onChange={(e) => setCompQty(e.target.value)}
-              />
-            </FormField>
-            <div className="flex justify-end md:col-span-2">
+            </div>
+
+            {templateLines.length > 0 ? (
+              <div className="space-y-2 rounded-lg border border-border bg-muted/20 p-3 text-sm">
+                <div className="font-bold">
+                  المكونات المحفوظة في القالب ({templateLines.length}):
+                </div>
+                {templateLines.map((l) => (
+                  <div
+                    key={l.componentProductId}
+                    className="flex flex-wrap items-center justify-between gap-2"
+                  >
+                    <span className="font-semibold">{l.componentNameAr}</span>
+                    <div className="flex items-center gap-2">
+                      <NumberStepper
+                        size="sm"
+                        ariaLabel={`عدد ${l.componentNameAr} في القالب`}
+                        min={1}
+                        value={l.standardQty}
+                        onChange={(nextQty) =>
+                          setTemplateLines((prev) =>
+                            prev.map((item) =>
+                              item.componentProductId === l.componentProductId
+                                ? { ...item, standardQty: nextQty }
+                                : item,
+                            ),
+                          )
+                        }
+                      />
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() =>
+                          setTemplateLines((prev) =>
+                            prev.filter((item) => item.componentProductId !== l.componentProductId),
+                          )
+                        }
+                      >
+                        <Trash2 className="h-4 w-4 text-destructive" />
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs text-muted-foreground">أضف مكوّناً واحداً أو أكثر لحفظ القالب.</p>
+            )}
+
+            <div className="flex justify-end">
               <Button
                 size="lg"
                 disabled={
                   nameAr.trim().length < 2 ||
                   !finishedProductId ||
-                  !compProductId ||
+                  templateLines.length === 0 ||
                   createMutation.isPending
                 }
                 onClick={() => createMutation.mutate()}

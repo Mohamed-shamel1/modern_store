@@ -77,4 +77,21 @@ describe('Phase 01 Arabic RTL Application Shell', () => {
     expect(screen.queryByText('التقارير')).toBeNull();
     expect(screen.queryByText('الإعدادات والنسخ الاحتياطي')).toBeNull();
   });
+
+  it('expands sidebar sub-list when clicking a parent section and navigates directly to sub-item', () => {
+    renderShell();
+
+    expect(screen.queryByRole('group', { name: 'عناصر المشتريات' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'المشتريات' }));
+    const subList = screen.getByRole('group', { name: 'عناصر المشتريات' });
+    expect(subList).toBeDefined();
+    expect(screen.getByRole('button', { name: 'تسجيل فاتورة شراء' })).toBeDefined();
+    expect(screen.getByRole('button', { name: 'الموردون' })).toBeDefined();
+
+    fireEvent.click(screen.getByRole('button', { name: 'الموردون' }));
+    expect(useUiShellStore.getState().activeSection).toBe('purchases');
+    expect(useUiShellStore.getState().activeTab).toBe('suppliers');
+    expect(screen.getByRole('heading', { name: 'الموردون' })).toBeDefined();
+  });
 });

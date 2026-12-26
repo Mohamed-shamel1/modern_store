@@ -4,7 +4,10 @@ import { Printer, Tag, Wrench } from 'lucide-react';
 import type { ProductDto } from '@modern-store/shared-types';
 import { DataTable, type DataTableColumn } from '@/components/shared/data-table';
 import { FormField } from '@/components/shared/form-field';
-import { ThermalPreviewFrame } from '@/components/shared/print-preview-frames';
+import {
+  StandardThermalReceipt,
+  ThermalPreviewFrame,
+} from '@/components/shared/print-preview-frames';
 import { EmptyState, ErrorState, LoadingState } from '@/components/shared/states';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -104,6 +107,13 @@ export function MaintenanceQueueScreen(): React.JSX.Element {
         title: 'تم صرف قطعة الغيار من المخزون بنجاح',
         description: 'لن تُخصم مرة أخرى عند إصدار فاتورة الصيانة (ERP-29).',
         variant: 'success',
+        impacts: [
+          {
+            area: 'المخزون',
+            detail: 'تم خصم الكمية المصروفة من الورشة/المخزن وتسجيل حركة صيانة',
+          },
+          { area: 'تكلفة الصيانة', detail: 'أضيفت القطعة إلى حساب طلب الصيانة تلقائياً' },
+        ],
       });
     },
     onError: (err: Error) => {
@@ -133,6 +143,10 @@ export function MaintenanceQueueScreen(): React.JSX.Element {
         title: `تم إصدار فاتورة الصيانة ${data.invoice.invoiceCode}`,
         description: `الإجمالي: ${data.invoice.totalPayable} ج.م (بدون خصم مخزون إضافي).`,
         variant: 'success',
+        impacts: [
+          { area: 'مبيعات اليوم والفواتير', detail: `أضيفت الفاتورة ${data.invoice.invoiceCode}` },
+          { area: 'المخزون', detail: 'صفر خصم إضافي (القطع خُصمت فعلاً وقت الاستخدام)' },
+        ],
       });
     },
     onError: (err: Error) => {
@@ -402,47 +416,32 @@ export function MaintenanceQueueScreen(): React.JSX.Element {
 
             {selectedOrder.invoiceCode ? (
               <div className="flex flex-col items-center gap-3 rounded-xl border border-border bg-background p-4">
-                <ThermalPreviewFrame title={`فاتورة صيانة — ${selectedOrder.invoiceCode}`}>
-                  <div className="space-y-1.5 text-right text-xs">
-                    <div className="flex justify-between">
-                      <span className="font-bold">رقم الصيانة:</span>
-                      <span dir="ltr">{selectedOrder.code}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="font-bold">رقم الفاتورة:</span>
-                      <span dir="ltr">{selectedOrder.invoiceCode}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="font-bold">العميل:</span>
-                      <span>{selectedOrder.customerName}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="font-bold">الجهاز:</span>
-                      <span>{selectedOrder.deviceTypeAr}</span>
-                    </div>
-                    <div className="my-2 border-t border-dashed border-slate-400" />
-                    {(selectedOrder.usedParts ?? []).map((p) => (
-                      <div key={p.id} className="flex justify-between">
-                        <span>
-                          {p.nameAr} × {p.usedQty}
-                        </span>
-                        <span>{p.lineTotal} ج.م</span>
-                      </div>
-                    ))}
-                    {(selectedOrder.serviceLines ?? []).map((s, idx) => (
-                      <div key={idx} className="flex justify-between">
-                        <span>{s.descriptionAr}</span>
-                        <span>{s.laborCharge} ج.م</span>
-                      </div>
-                    ))}
-                    <div className="my-2 border-t border-dashed border-slate-400" />
-                    <div className="flex justify-between text-sm font-bold">
-                      <span>الإجمالي:</span>
-                      <span>{selectedOrder.invoiceTotal ?? 0} ج.م</span>
-                    </div>
-                  </div>
-                </ThermalPreviewFrame>
-                <Button size="lg" onClick={() => window.print()}>
+                <StandardThermalReceipt
+                  previewTitle={`فاتورة صيانة قياسية — ${selectedOrder.invoiceCode}`}
+                  docTitle="فاتورة صيانة"
+                  docCode={selectedOrder.invoiceCode}
+                  secondaryCodeLabel="رقم الصيانة"
+                  secondaryCode={selectedOrder.code}
+                  customerName={selectedOrder.customerName}
+                  deviceSummary={selectedOrder.deviceTypeAr}
+                  items={[
+                    ...(selectedOrder.usedParts ?? []).map((p) => ({
+                      name: p.nameAr,
+                      qty: p.usedQty,
+                      unitPrice: p.usedQty > 0 ? p.lineTotal / p.usedQty : p.lineTotal,
+                      lineTotal: p.lineTotal,
+                    })),
+                    ...(selectedOrder.serviceLines ?? []).map((s) => ({
+                      name: s.descriptionAr,
+                      qty: 1,
+                      unitPrice: s.laborCharge,
+                      lineTotal: s.laborCharge,
+                    })),
+                  ]}
+                  totalAmount={selectedOrder.invoiceTotal ?? 0}
+                  footerNote="تمت الصيانة وتسليم الجهاز — يرجى الاحتفاظ بالفاتورة للضمان."
+                />
+                <Button size="lg" className="print:hidden" onClick={() => window.print()}>
                   <Printer className="h-5 w-5" />
                   <span>طباعة فاتورة الصيانة (80mm)</span>
                 </Button>
@@ -463,6 +462,7 @@ export function MaintenanceIntakeScreen(): React.JSX.Element {
   const [customerName, setCustomerName] = React.useState('');
   const [customerPhone, setCustomerPhone] = React.useState('');
   const [deviceType, setDeviceType] = React.useState('');
+  const [linkedInvoiceCode, setLinkedInvoiceCode] = React.useState('');
   const [defect, setDefect] = React.useState('');
   const [createdCode, setCreatedCode] = React.useState<string | null>(null);
 
@@ -475,7 +475,9 @@ export function MaintenanceIntakeScreen(): React.JSX.Element {
           customerName,
           customerPhone,
           deviceTypeAr: deviceType,
-          reportedDefectAr: defect,
+          reportedDefectAr: linkedInvoiceCode.trim()
+            ? `[فاتورة/ملصق مرتبط: ${linkedInvoiceCode.trim()}] ${defect}`
+            : defect,
         }),
       }),
     onSuccess: (data) => {
@@ -485,6 +487,13 @@ export function MaintenanceIntakeScreen(): React.JSX.Element {
         title: `تم تسجيل طلب الصيانة ${data.order.code}`,
         description: 'ملصق تعريف الجهاز جاهز بدون رقم تليفون العميل لحماية الخصوصية.',
         variant: 'success',
+        impacts: [
+          { area: 'طلبات الصيانة', detail: `تم توليد رقم تلقائي ${data.order.code}` },
+          { area: 'المخزون', detail: 'لم يُخصم أي مخزون عند الاستلام' },
+          ...(linkedInvoiceCode.trim()
+            ? [{ area: 'ربط الضمان', detail: `مرتبط بملصق/فاتورة ${linkedInvoiceCode.trim()}` }]
+            : []),
+        ],
       });
     },
     onError: (err: Error) => {
@@ -536,6 +545,19 @@ export function MaintenanceIntakeScreen(): React.JSX.Element {
                 placeholder="مثال: كمبروسر هواء ALFA 50L"
               />
             </FormField>
+            <FormField
+              id="mnt-sticker"
+              label="رقم فاتورة البيع / ملصق الجهاز (اختياري)"
+              hint="إذا كان الجهاز عليه ملصق مودرن أستور اكتبه هنا لربط الضمان"
+            >
+              <Input
+                id="mnt-sticker"
+                dir="ltr"
+                value={linkedInvoiceCode}
+                onChange={(e) => setLinkedInvoiceCode(e.target.value)}
+                placeholder="INV-000001"
+              />
+            </FormField>
           </div>
           <FormField id="mnt-defect" label="وصف العطل والملحقات المستلمة" required>
             <Textarea
@@ -574,6 +596,12 @@ export function MaintenanceIntakeScreen(): React.JSX.Element {
             <span className="font-bold">الجهاز:</span>
             <span>{deviceType || '—'}</span>
           </div>
+          {linkedInvoiceCode.trim() ? (
+            <div className="flex justify-between">
+              <span className="font-bold">فاتورة مرتبطة:</span>
+              <span dir="ltr">{linkedInvoiceCode.trim()}</span>
+            </div>
+          ) : null}
           <div className="text-[11px] text-neutral-500">
             لا يُطبع رقم التليفون على الملصق الخارجي للجهاز (FR-MNT-02).
           </div>

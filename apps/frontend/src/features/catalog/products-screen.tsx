@@ -1,8 +1,18 @@
 import * as React from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Package, PackagePlus, Search } from 'lucide-react';
+import {
+  ArrowRight,
+  ImagePlus,
+  Package,
+  PackagePlus,
+  Printer,
+  Search,
+  Tag,
+  Trash2,
+} from 'lucide-react';
 import type { FixedUserRole, ProductDto, ProductType } from '@modern-store/shared-types';
 import { DataTable, type DataTableColumn } from '@/components/shared/data-table';
+import { DeviceStickerLabel } from '@/components/shared/print-preview-frames';
 import { EmptyState, ErrorState, LoadingState } from '@/components/shared/states';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -10,8 +20,14 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { apiRequest } from '@/lib/api-client';
+import {
+  fileToCompressedBase64,
+  getProductImageBase64,
+  saveProductImageBase64,
+} from '@/lib/product-images';
 import { formatCurrencyEgp } from '@/lib/utils';
 import { useAuthStore } from '@/stores/auth.store';
+import { useToastStore } from '@/stores/toast.store';
 
 const PRODUCT_TYPE_LABELS: Record<ProductType, string> = {
   READY_GOOD: 'جهاز جاهز',
@@ -20,9 +36,17 @@ const PRODUCT_TYPE_LABELS: Record<ProductType, string> = {
   SERVICE: 'خدمة / مصنعية',
 };
 
+const UNIT_LABELS: Record<string, string> = {
+  PIECE: 'قطعة',
+  SET: 'طقم',
+  METER: 'متر',
+  LITER: 'لتر',
+  CARTON: 'كرتونة',
+};
+
 /**
- * Screen #07: Products Catalog (Arabic RTL).
- * Fetches live products from PostgreSQL via /api/v1/catalog/products when authenticated.
+ * Screen #07: Products Catalog (Arabic RTL) with clickable Product Detail Sub-Page,
+ * offline Base64 image storage/preview, and printable Device/Warranty Sticker.
  * Strictly hides purchase/inventory cost columns when role === 'STAFF' (OD-03).
  */
 export function ProductsScreen({
@@ -35,8 +59,11 @@ export function ProductsScreen({
   onAddProduct?: () => void;
 }): React.JSX.Element {
   const token = useAuthStore((state) => state.token);
+  const pushToast = useToastStore((state) => state.pushToast);
   const [search, setSearch] = React.useState('');
   const [typeFilter, setTypeFilter] = React.useState<string>('ALL');
+  const [selectedProduct, setSelectedProduct] = React.useState<ProductDto | null>(null);
+  const [imageVersion, setImageVersion] = React.useState(0);
 
   const productsQuery = useQuery({
     queryKey: ['catalog-products', token],
@@ -61,6 +88,173 @@ export function ProductsScreen({
     });
   }, [providedProducts, productsQuery.data, search, typeFilter]);
 
+  // Product Detail Sub-Page
+  if (selectedProduct) {
+    const currentImage =
+      getProductImageBase64(selectedProduct.id) ??
+      getProductImageBase64(selectedProduct.internalCode);
+    void imageVersion;
+
+    return (
+      <div className="space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Button variant="outline" onClick={() => setSelectedProduct(null)}>
+            <ArrowRight className="h-4 w-4" />
+            <span>العودة لقائمة المنتجات</span>
+          </Button>
+          <Badge variant="info">{PRODUCT_TYPE_LABELS[selectedProduct.productType]}</Badge>
+        </div>
+
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+          <Card className="lg:col-span-2">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-2xl">
+                <Package className="h-6 w-6 text-primary" />
+                <span>{selectedProduct.nameAr}</span>
+              </CardTitle>
+              <CardDescription>
+                كود داخلي:{' '}
+                <span className="font-mono font-bold" dir="ltr">
+                  {selectedProduct.internalCode}
+                </span>{' '}
+                — التصنيف: {selectedProduct.categoryNameAr}
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-5">
+              <div className="flex flex-wrap items-start gap-5">
+                {currentImage ? (
+                  <img
+                    src={currentImage}
+                    alt={selectedProduct.nameAr}
+                    className="h-40 w-40 rounded-xl border border-border object-cover shadow-sm"
+                  />
+                ) : (
+                  <div className="flex h-40 w-40 flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-border bg-muted/30 text-muted-foreground">
+                    <ImagePlus className="h-9 w-9" />
+                    <span className="text-xs">بدون صورة</span>
+                  </div>
+                )}
+
+                <div className="min-w-[200px] flex-1 space-y-3">
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="rounded-xl border border-border bg-background p-3">
+                      <p className="text-xs text-muted-foreground">سعر البيع</p>
+                      <p className="mt-1 text-xl font-black text-primary tabular-nums">
+                        {formatCurrencyEgp(selectedProduct.retailPrice)}
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-border bg-background p-3">
+                      <p className="text-xs text-muted-foreground">المتاح بالمخزن</p>
+                      <p className="mt-1 text-xl font-black tabular-nums">
+                        {selectedProduct.productType === 'SERVICE'
+                          ? 'خدمة'
+                          : `${selectedProduct.availableQty} ${UNIT_LABELS[selectedProduct.unit] ?? ''}`}
+                      </p>
+                    </div>
+                    {role === 'OWNER' && selectedProduct.purchaseCost !== null ? (
+                      <div className="rounded-xl border border-border bg-background p-3">
+                        <p className="text-xs text-muted-foreground">تكلفة الشراء (صاحب المحل)</p>
+                        <p className="mt-1 text-lg font-bold tabular-nums">
+                          {formatCurrencyEgp(selectedProduct.purchaseCost)}
+                        </p>
+                      </div>
+                    ) : null}
+                    <div className="rounded-xl border border-border bg-background p-3">
+                      <p className="text-xs text-muted-foreground">حد التنبيه للنواقص</p>
+                      <p className="mt-1 text-lg font-bold tabular-nums">
+                        {selectedProduct.minStockAlert}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-border bg-background px-3 py-2 text-sm font-semibold hover:bg-muted">
+                      <ImagePlus className="h-4 w-4 text-primary" />
+                      <span>{currentImage ? 'تغيير الصورة' : 'رفع صورة (Base64)'}</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="sr-only"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          try {
+                            const dataUrl = await fileToCompressedBase64(file);
+                            saveProductImageBase64(
+                              [selectedProduct.id, selectedProduct.internalCode],
+                              dataUrl,
+                            );
+                            setImageVersion((v) => v + 1);
+                            pushToast({
+                              title: 'تم حفظ صورة المنتج',
+                              description: 'تم تخزين الصورة مضغوطة (Base64) محلياً بدون إنترنت.',
+                              variant: 'success',
+                              impacts: [
+                                {
+                                  area: 'عرض المنتج',
+                                  detail: 'تظهر الصورة الآن في الكتالوج وشاشة البيع الجديد',
+                                },
+                              ],
+                            });
+                          } catch (err) {
+                            pushToast({
+                              title: 'تعذر حفظ الصورة',
+                              description: err instanceof Error ? err.message : 'ملف غير مدعوم',
+                              variant: 'danger',
+                            });
+                          }
+                        }}
+                      />
+                    </label>
+                    {currentImage ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          saveProductImageBase64(
+                            [selectedProduct.id, selectedProduct.internalCode],
+                            null,
+                          );
+                          setImageVersion((v) => v + 1);
+                        }}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                        <span>حذف الصورة</span>
+                      </Button>
+                    ) : null}
+                  </div>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-lg">
+                <Tag className="h-5 w-5 text-primary" />
+                <span>ملصق الجهاز والضمان</span>
+              </CardTitle>
+              <CardDescription>
+                اطبع الملصق وألصقه على المعدة لتسهيل ربطها عند الصيانة لاحقاً.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="flex flex-col items-center gap-4">
+              <DeviceStickerLabel
+                productName={selectedProduct.nameAr}
+                productCode={selectedProduct.internalCode}
+              />
+              <Button className="w-full" onClick={() => window.print()}>
+                <Printer className="h-4 w-4" />
+                <span>طباعة ملصق الجهاز</span>
+              </Button>
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+    );
+  }
+
   const columns: DataTableColumn<ProductDto>[] = [
     {
       key: 'code',
@@ -74,12 +268,28 @@ export function ProductsScreen({
     {
       key: 'name',
       header: 'اسم المنتج',
-      cell: (row) => (
-        <div>
-          <div className="font-bold">{row.nameAr}</div>
-          <div className="text-xs text-muted-foreground">{row.categoryNameAr}</div>
-        </div>
-      ),
+      cell: (row) => {
+        const thumb = getProductImageBase64(row.id) ?? getProductImageBase64(row.internalCode);
+        return (
+          <div className="flex items-center gap-3">
+            {thumb ? (
+              <img
+                src={thumb}
+                alt={row.nameAr}
+                className="h-10 w-10 shrink-0 rounded-lg border border-border object-cover"
+              />
+            ) : (
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-border bg-muted/40 text-muted-foreground">
+                <Package className="h-4 w-4" />
+              </div>
+            )}
+            <div className="min-w-0">
+              <div className="truncate font-bold">{row.nameAr}</div>
+              <div className="text-xs text-muted-foreground">{row.categoryNameAr}</div>
+            </div>
+          </div>
+        );
+      },
     },
     {
       key: 'type',
@@ -117,6 +327,16 @@ export function ProductsScreen({
       align: 'left',
       cell: (row) => <span className="font-bold">{formatCurrencyEgp(row.retailPrice)}</span>,
     },
+    {
+      key: 'actions',
+      header: 'التفاصيل',
+      align: 'center',
+      cell: (row) => (
+        <Button size="sm" variant="outline" onClick={() => setSelectedProduct(row)}>
+          عرض التفاصيل
+        </Button>
+      ),
+    },
   ];
 
   return (
@@ -128,7 +348,7 @@ export function ProductsScreen({
             <span>المنتجات وقطع الغيار والخدمات</span>
           </CardTitle>
           <CardDescription>
-            بحث سريع بالاسم العربي/الإنجليزي أو الكود الداخلي (بدون حاجة لباركود).
+            اضغط &quot;عرض التفاصيل&quot; لأي صنف لفتح صفحته الكاملة مع الصورة وملصق الجهاز.
           </CardDescription>
         </div>
         {role === 'OWNER' && onAddProduct ? (

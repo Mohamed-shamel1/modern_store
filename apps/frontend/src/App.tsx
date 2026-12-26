@@ -2,6 +2,7 @@ import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   CheckCircle2,
+  ChevronDown,
   ClipboardList,
   Database,
   HardDrive,
@@ -20,7 +21,6 @@ import {
 } from 'lucide-react';
 import { APP_METADATA } from '@modern-store/shared-config';
 import type { SystemHealthResponse } from '@modern-store/shared-types';
-import { SectionTabs } from '@/components/shared/section-tabs';
 import { EmptyState } from '@/components/shared/states';
 import { ToastContainer } from '@/components/shared/toast-container';
 import { Badge } from '@/components/ui/badge';
@@ -33,6 +33,7 @@ import { PinLoginScreen } from '@/features/auth/pin-login-screen';
 import { CategoriesScreen } from '@/features/catalog/categories-screen';
 import { ProductFormScreen } from '@/features/catalog/product-form-screen';
 import { ProductsScreen } from '@/features/catalog/products-screen';
+import { PowerBiDashboard } from '@/features/dashboard/power-bi-dashboard';
 import { DesignSystemShowcase } from '@/features/design-system/design-system-showcase';
 import { EmployeesScreen } from '@/features/employees/employees-screen';
 import {
@@ -82,7 +83,6 @@ export function App(): React.JSX.Element {
     sidebarCompact,
     theme,
     setActiveSection,
-    setActiveTab,
     setPreviewRole,
     toggleSidebarCompact,
     toggleTheme,
@@ -98,6 +98,21 @@ export function App(): React.JSX.Element {
     clearSession,
   } = useAuthStore();
   const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false);
+  const [expandedSections, setExpandedSections] = React.useState<Record<string, boolean>>(() => ({
+    [activeSection]: true,
+  }));
+
+  React.useEffect(() => {
+    setExpandedSections((prev) =>
+      prev[activeSection] ? prev : { ...prev, [activeSection]: true },
+    );
+  }, [activeSection]);
+
+  React.useEffect(() => {
+    if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
+  }, [activeSection, activeTab]);
 
   const effectiveRole = user ? user.role : previewRole;
 
@@ -162,7 +177,21 @@ export function App(): React.JSX.Element {
 
   const handleSelectSection = (key: typeof activeNav.key, defaultTab?: string) => {
     setActiveSection(key, defaultTab);
+    setExpandedSections((prev) => ({ ...prev, [key]: true }));
     setMobileMenuOpen(false);
+  };
+
+  const handleToggleSection = (item: typeof activeNav) => {
+    if (item.tabs.length <= 1) {
+      handleSelectSection(item.key, item.tabs[0]?.key);
+      return;
+    }
+    if (sidebarCompact) {
+      toggleSidebarCompact();
+      setExpandedSections((prev) => ({ ...prev, [item.key]: true }));
+      return;
+    }
+    setExpandedSections((prev) => ({ ...prev, [item.key]: !prev[item.key] }));
   };
 
   const mobileBottomKeys: Array<typeof activeNav.key> = [
@@ -254,45 +283,90 @@ export function App(): React.JSX.Element {
           {visibleSections.map((item) => {
             const Icon = item.icon;
             const isSelected = item.key === activeNav.key;
+            const hasSubItems = item.tabs.length > 1;
+            const isExpanded = hasSubItems && Boolean(expandedSections[item.key]);
             return (
-              <button
-                key={item.key}
-                type="button"
-                title={item.labelAr}
-                onClick={() => handleSelectSection(item.key, item.tabs[0]?.key)}
-                className={`group relative flex w-full items-center gap-3 rounded-xl px-3 py-2.5 transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                  sidebarCompact ? 'lg:justify-center lg:px-2' : 'text-right'
-                } ${
-                  isSelected
-                    ? 'bg-primary/15 font-bold text-primary shadow-sm ring-1 ring-primary/30'
-                    : 'text-sidebar-foreground hover:bg-sidebar-hover'
-                }`}
-              >
-                {/* Sleek RTL right-edge red active indicator bar */}
-                {isSelected && !sidebarCompact ? (
-                  <span
-                    aria-hidden="true"
-                    className="absolute right-0 top-1/2 h-6 w-1 -translate-y-1/2 rounded-l-full bg-primary"
-                  />
-                ) : null}
-                <span
-                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors ${
+              <div key={item.key} className="space-y-1">
+                <button
+                  type="button"
+                  title={item.labelAr}
+                  aria-expanded={hasSubItems ? isExpanded : undefined}
+                  onClick={() => handleToggleSection(item)}
+                  className={`group relative flex w-full items-center gap-3 rounded-xl px-3 py-2.5 transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                    sidebarCompact ? 'lg:justify-center lg:px-2' : 'text-right'
+                  } ${
                     isSelected
-                      ? 'bg-primary text-white shadow-sm'
-                      : 'bg-muted/70 text-sidebar-muted group-hover:bg-muted group-hover:text-foreground'
+                      ? 'bg-primary/15 font-bold text-primary shadow-sm ring-1 ring-primary/30'
+                      : 'text-sidebar-foreground hover:bg-sidebar-hover'
                   }`}
                 >
-                  <Icon className="h-[18px] w-[18px]" />
-                </span>
-                <div className={`min-w-0 flex-1 text-right ${sidebarCompact ? 'lg:hidden' : ''}`}>
-                  <span className="block truncate text-[15px] leading-snug">{item.labelAr}</span>
-                  {isSelected ? (
-                    <span className="block truncate text-[11px] font-normal text-sidebar-muted">
-                      {item.subtitleAr}
-                    </span>
+                  {/* Sleek RTL right-edge red active indicator bar */}
+                  {isSelected && !sidebarCompact ? (
+                    <span
+                      aria-hidden="true"
+                      className="absolute right-0 top-1/2 h-6 w-1 -translate-y-1/2 rounded-l-full bg-primary"
+                    />
                   ) : null}
-                </div>
-              </button>
+                  <span
+                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors ${
+                      isSelected
+                        ? 'bg-primary text-white shadow-sm'
+                        : 'bg-muted/70 text-sidebar-muted group-hover:bg-muted group-hover:text-foreground'
+                    }`}
+                  >
+                    <Icon className="h-[18px] w-[18px]" />
+                  </span>
+                  <div className={`min-w-0 flex-1 text-right ${sidebarCompact ? 'lg:hidden' : ''}`}>
+                    <span className="block truncate text-[15px] leading-snug">{item.labelAr}</span>
+                    {isSelected ? (
+                      <span className="block truncate text-[11px] font-normal text-sidebar-muted">
+                        {item.subtitleAr}
+                      </span>
+                    ) : null}
+                  </div>
+                  {hasSubItems && !sidebarCompact ? (
+                    <ChevronDown
+                      aria-hidden="true"
+                      className={`h-4 w-4 shrink-0 text-sidebar-muted transition-transform duration-150 ${
+                        isExpanded ? 'rotate-180 text-primary' : ''
+                      }`}
+                    />
+                  ) : null}
+                </button>
+
+                {hasSubItems && isExpanded && !sidebarCompact ? (
+                  <div
+                    role="group"
+                    aria-label={`عناصر ${item.labelAr}`}
+                    className="mr-5 space-y-1 border-r-2 border-sidebar-border pr-3 pt-0.5"
+                  >
+                    {item.tabs.map((tab) => {
+                      const isTabActive = isSelected && resolvedTabKey === tab.key;
+                      return (
+                        <button
+                          key={tab.key}
+                          type="button"
+                          aria-current={isTabActive ? 'page' : undefined}
+                          onClick={() => handleSelectSection(item.key, tab.key)}
+                          className={`flex w-full items-center gap-2 rounded-lg px-3 py-2 text-right text-[14px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                            isTabActive
+                              ? 'bg-primary text-white font-bold shadow-sm'
+                              : 'text-sidebar-foreground/90 hover:bg-sidebar-hover hover:text-foreground'
+                          }`}
+                        >
+                          <span
+                            aria-hidden="true"
+                            className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                              isTabActive ? 'bg-white' : 'bg-sidebar-muted'
+                            }`}
+                          />
+                          <span className="truncate">{tab.labelAr}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : null}
+              </div>
             );
           })}
         </nav>
@@ -349,10 +423,15 @@ export function App(): React.JSX.Element {
 
             <div className="min-w-0">
               <h2 className="truncate text-lg font-bold leading-tight text-foreground sm:text-2xl">
-                {activeNav.labelAr}
+                {activeNav.tabs.length > 1
+                  ? (activeNav.tabs.find((tab) => tab.key === resolvedTabKey)?.labelAr ??
+                    activeNav.labelAr)
+                  : activeNav.labelAr}
               </h2>
               <p className="hidden truncate text-xs text-muted-foreground sm:block sm:text-sm">
-                {activeNav.subtitleAr}
+                {activeNav.tabs.length > 1
+                  ? `${activeNav.labelAr} — ${activeNav.subtitleAr}`
+                  : activeNav.subtitleAr}
               </p>
             </div>
           </div>
@@ -389,10 +468,6 @@ export function App(): React.JSX.Element {
                 <span>موظف تشغيل</span>
               </button>
             </div>
-
-            <Badge variant="info" className="hidden xl:inline-flex">
-              المرحلة 12 (Backup & Settings)
-            </Badge>
 
             {/* Dark / Light Segmented Switcher */}
             <div
@@ -474,15 +549,6 @@ export function App(): React.JSX.Element {
 
         {/* Main Content Container (extra bottom space on mobile for bottom tab bar) */}
         <main className="flex-1 space-y-5 p-3.5 pb-24 sm:space-y-6 sm:p-6 sm:pb-24 lg:pb-8 xl:p-8">
-          {/* Sub-screen Navigation Tabs (grouping 27 screens cleanly under 11 sections) */}
-          {activeNav.tabs.length > 1 ? (
-            <SectionTabs
-              tabs={activeNav.tabs.map((tab) => ({ key: tab.key, label: tab.labelAr }))}
-              activeKey={resolvedTabKey}
-              onChange={setActiveTab}
-            />
-          ) : null}
-
           {activeNav.key === 'dashboard' && resolvedTabKey === 'design-system' ? (
             <DesignSystemShowcase />
           ) : activeNav.key === 'products' && resolvedTabKey === 'catalog' ? (
@@ -586,6 +652,10 @@ export function App(): React.JSX.Element {
                     </CardHeader>
                   </Card>
                 </div>
+              ) : null}
+
+              {effectiveRole === 'OWNER' ? (
+                <PowerBiDashboard onNavigate={(section, tab) => setActiveSection(section, tab)} />
               ) : null}
 
               <Card>
