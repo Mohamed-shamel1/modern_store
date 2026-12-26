@@ -38,6 +38,23 @@ export function createCatalogRouter(repo: CatalogRepository, sessions: SessionSt
   const router = Router();
   const { requireAuth, requireRole } = createAuthMiddleware(sessions);
 
+  router.get('/products/:id/image', async (req, res) => {
+    const productId = typeof req.params.id === 'string' ? req.params.id : '';
+    if (!/^[0-9a-f-]{36}$/i.test(productId)) {
+      res.status(404).json({ code: 'IMAGE_NOT_FOUND', messageAr: 'الصورة غير موجودة' });
+      return;
+    }
+    const imagesDir = path.join(resolveRuntimeDataRoot(), 'product-images');
+    for (const ext of ['jpg', 'png', 'webp']) {
+      const candidate = path.join(imagesDir, `${productId}.${ext}`);
+      if (fs.existsSync(candidate)) {
+        res.sendFile(candidate);
+        return;
+      }
+    }
+    res.status(404).json({ code: 'IMAGE_NOT_FOUND', messageAr: 'لا توجد صورة محفوظة لهذا المنتج' });
+  });
+
   router.use(requireAuth());
 
   // Categories (readable by OWNER & STAFF; writable by OWNER only)
@@ -276,23 +293,6 @@ export function createCatalogRouter(repo: CatalogRepository, sessions: SessionSt
     } catch (error) {
       handleCatalogError(error, res);
     }
-  });
-
-  router.get('/products/:id/image', async (req, res) => {
-    const productId = typeof req.params.id === 'string' ? req.params.id : '';
-    if (!/^[0-9a-f-]{36}$/i.test(productId)) {
-      res.status(404).json({ code: 'IMAGE_NOT_FOUND', messageAr: 'الصورة غير موجودة' });
-      return;
-    }
-    const imagesDir = path.join(resolveRuntimeDataRoot(), 'product-images');
-    for (const ext of ['jpg', 'png', 'webp']) {
-      const candidate = path.join(imagesDir, `${productId}.${ext}`);
-      if (fs.existsSync(candidate)) {
-        res.sendFile(candidate);
-        return;
-      }
-    }
-    res.status(404).json({ code: 'IMAGE_NOT_FOUND', messageAr: 'لا توجد صورة محفوظة لهذا المنتج' });
   });
 
   return router;

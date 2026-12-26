@@ -109,16 +109,22 @@ export function createMemoryTreasuryStore() {
 export interface TreasuryServicePort {
   getBalances(): Record<TreasuryAccountCode, number> | Promise<Record<TreasuryAccountCode, number>>;
   getActiveShift(): TreasuryShiftRecord | null | Promise<TreasuryShiftRecord | null>;
-  openShift(openingCash: number): TreasuryShiftRecord | Promise<TreasuryShiftRecord>;
+  openShift(
+    openingCash: number,
+    actorId?: string | null,
+  ): TreasuryShiftRecord | Promise<TreasuryShiftRecord>;
   recordCollection(
     accountCode: TreasuryAccountCode,
     amount: number,
     descriptionAr: string,
+    actorId?: string | null,
   ): number | Promise<number>;
   recordExpense(
     accountCode: TreasuryAccountCode,
     amount: number,
     descriptionAr: string,
+    categoryAr?: string,
+    actorId?: string | null,
   ):
     | { id: string; accountCode: TreasuryAccountCode; amount: number; descriptionAr: string }
     | Promise<{
@@ -171,8 +177,20 @@ export function createTreasuryRouter(store: TreasuryServicePort, sessions: Sessi
       return;
     }
     try {
-      res.status(201).json({ shift: await store.openShift(parsed.data.openingCash) });
+      res.status(201).json({
+        shift: await store.openShift(parsed.data.openingCash, req.authUser?.userId ?? null),
+      });
     } catch (error) {
+      if (
+        error instanceof Error &&
+        (error as Error & { code?: string }).code === 'SHIFT_ALREADY_OPEN'
+      ) {
+        res.status(409).json({
+          code: 'SHIFT_ALREADY_OPEN',
+          messageAr: error.message,
+        });
+        return;
+      }
       if (error instanceof DatabaseUnavailableError) {
         res.status(503).json({
           code: 'DATABASE_UNAVAILABLE',
@@ -223,6 +241,7 @@ export function createTreasuryRouter(store: TreasuryServicePort, sessions: Sessi
         parsed.data.accountCode,
         parsed.data.amount,
         parsed.data.descriptionAr,
+        req.authUser?.userId ?? null,
       );
       res.status(201).json({ accountCode: parsed.data.accountCode, balance });
     } catch (error) {
@@ -248,6 +267,8 @@ export function createTreasuryRouter(store: TreasuryServicePort, sessions: Sessi
         parsed.data.accountCode,
         parsed.data.amount,
         parsed.data.descriptionAr,
+        undefined,
+        req.authUser?.userId ?? null,
       );
       res.status(201).json({ expense, balances: await store.getBalances() });
     } catch (error) {

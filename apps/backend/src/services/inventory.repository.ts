@@ -9,7 +9,6 @@ import {
   allocateLandedCosts,
   calculateMovingWeightedAverage,
   roundMoney,
-  roundQty,
 } from '../utils/inventory-math.js';
 import { getPrismaClient } from './database.service.js';
 import { DatabaseUnavailableError } from './identity.repository.js';
@@ -261,17 +260,7 @@ export class PrismaInventoryRepository implements InventoryServicePort {
           line.effectiveUnitCost,
         );
 
-        const existingBalance = await tx.stockBalance.findUnique({
-          where: {
-            productId_locationId: {
-              productId: line.productId,
-              locationId: location.id,
-            },
-          },
-        });
-
-        const nextLocationOnHand = roundQty(toNum(existingBalance?.onHandQty) + line.qty);
-        await tx.stockBalance.upsert({
+        const updatedBalance = await tx.stockBalance.upsert({
           where: {
             productId_locationId: {
               productId: line.productId,
@@ -279,13 +268,13 @@ export class PrismaInventoryRepository implements InventoryServicePort {
             },
           },
           update: {
-            onHandQty: new Prisma.Decimal(nextLocationOnHand.toFixed(3)),
+            onHandQty: { increment: new Prisma.Decimal(line.qty.toFixed(3)) },
             lastMovementAt: now,
           },
           create: {
             productId: line.productId,
             locationId: location.id,
-            onHandQty: new Prisma.Decimal(nextLocationOnHand.toFixed(3)),
+            onHandQty: new Prisma.Decimal(line.qty.toFixed(3)),
             reservedQty: new Prisma.Decimal('0.000'),
             damagedQty: new Prisma.Decimal('0.000'),
             lastMovementAt: now,
@@ -306,7 +295,7 @@ export class PrismaInventoryRepository implements InventoryServicePort {
             locationId: location.id,
             movementType: 'PURCHASE_RECEIPT',
             qtyDelta: new Prisma.Decimal(line.qty.toFixed(3)),
-            balanceAfter: new Prisma.Decimal(nextLocationOnHand.toFixed(3)),
+            balanceAfter: updatedBalance.onHandQty,
             unitCost: new Prisma.Decimal(line.effectiveUnitCost.toFixed(2)),
             totalCost: new Prisma.Decimal(roundMoney(line.qty * line.effectiveUnitCost).toFixed(2)),
             referenceType: 'PURCHASE_INVOICE',

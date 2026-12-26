@@ -117,7 +117,17 @@ export class PrismaReturnsRepository {
 
       const targetLine = input.salesInvoiceLineId
         ? invoice.lines.find((l) => l.id === input.salesInvoiceLineId)
-        : invoice.lines[0];
+        : invoice.lines.length === 1
+          ? invoice.lines[0]
+          : undefined;
+
+      if (!input.salesInvoiceLineId && invoice.lines.length > 1) {
+        throw new ReturnsDomainError(
+          400,
+          'INVOICE_LINE_REQUIRED',
+          'تحتوي الفاتورة على أكثر من صنف — يجب تحديد البند المطلوب إرجاعه بدقة',
+        );
+      }
 
       if (!targetLine) {
         throw new ReturnsDomainError(404, 'INVOICE_LINE_NOT_FOUND', 'بند الفاتورة غير موجود');
@@ -197,22 +207,11 @@ export class PrismaReturnsRepository {
 
       // Restore stock or quarantine damaged item (never for service lines or maintenance invoice lines)
       if (targetLine.productId && !targetLine.isService && !targetLine.skipStockDeduction) {
-        const balance = await tx.stockBalance.findUnique({
-          where: {
-            productId_locationId: {
-              productId: targetLine.productId,
-              locationId: invoice.locationId,
-            },
-          },
-        });
         const unitCost = toNum(targetLine.frozenUnitCost);
-        const currentOnHand = toNum(balance?.onHandQty);
-        const currentDamaged = toNum(balance?.damagedQty);
         const now = new Date();
 
         if (input.condition === 'SALEABLE') {
-          const nextOnHand = roundQty(currentOnHand + input.returnQty);
-          await tx.stockBalance.upsert({
+          const updatedBalance = await tx.stockBalance.upsert({
             where: {
               productId_locationId: {
                 productId: targetLine.productId,
@@ -220,13 +219,13 @@ export class PrismaReturnsRepository {
               },
             },
             update: {
-              onHandQty: new Prisma.Decimal(nextOnHand.toFixed(3)),
+              onHandQty: { increment: new Prisma.Decimal(input.returnQty.toFixed(3)) },
               lastMovementAt: now,
             },
             create: {
               productId: targetLine.productId,
               locationId: invoice.locationId,
-              onHandQty: new Prisma.Decimal(nextOnHand.toFixed(3)),
+              onHandQty: new Prisma.Decimal(input.returnQty.toFixed(3)),
               reservedQty: new Prisma.Decimal('0.000'),
               damagedQty: new Prisma.Decimal('0.000'),
               lastMovementAt: now,
@@ -238,7 +237,7 @@ export class PrismaReturnsRepository {
               locationId: invoice.locationId,
               movementType: 'SALES_RETURN',
               qtyDelta: new Prisma.Decimal(input.returnQty.toFixed(3)),
-              balanceAfter: new Prisma.Decimal(nextOnHand.toFixed(3)),
+              balanceAfter: updatedBalance.onHandQty,
               unitCost: new Prisma.Decimal(unitCost.toFixed(2)),
               totalCost: new Prisma.Decimal(roundMoney(input.returnQty * unitCost).toFixed(2)),
               referenceType: 'SALES_RETURN',
@@ -249,8 +248,7 @@ export class PrismaReturnsRepository {
             },
           });
         } else {
-          const nextDamaged = roundQty(currentDamaged + input.returnQty);
-          await tx.stockBalance.upsert({
+          const updatedBalance = await tx.stockBalance.upsert({
             where: {
               productId_locationId: {
                 productId: targetLine.productId,
@@ -258,7 +256,7 @@ export class PrismaReturnsRepository {
               },
             },
             update: {
-              damagedQty: new Prisma.Decimal(nextDamaged.toFixed(3)),
+              damagedQty: { increment: new Prisma.Decimal(input.returnQty.toFixed(3)) },
               lastMovementAt: now,
             },
             create: {
@@ -266,7 +264,7 @@ export class PrismaReturnsRepository {
               locationId: invoice.locationId,
               onHandQty: new Prisma.Decimal('0.000'),
               reservedQty: new Prisma.Decimal('0.000'),
-              damagedQty: new Prisma.Decimal(nextDamaged.toFixed(3)),
+              damagedQty: new Prisma.Decimal(input.returnQty.toFixed(3)),
               lastMovementAt: now,
             },
           });
@@ -276,7 +274,7 @@ export class PrismaReturnsRepository {
               locationId: invoice.locationId,
               movementType: 'SALES_RETURN_QUARANTINE',
               qtyDelta: new Prisma.Decimal('0.000'),
-              balanceAfter: new Prisma.Decimal(currentOnHand.toFixed(3)),
+              balanceAfter: updatedBalance.onHandQty,
               unitCost: new Prisma.Decimal(unitCost.toFixed(2)),
               totalCost: new Prisma.Decimal(roundMoney(input.returnQty * unitCost).toFixed(2)),
               referenceType: 'SALES_RETURN',
@@ -286,6 +284,44 @@ export class PrismaReturnsRepository {
               actorId: input.actorId ?? null,
             },
           });
+        }
+      }
+
+      // #10: Record cash refund in Treasury & active shift when refunding a previously paid amount
+      const invoicePaid = toNum(invoice.paidAmount);
+      const cashRefundAmount = roundMoney(Math.min(invoicePaid, reversal.refundCustomerAmt));
+      if (cashRefundAmount > 0) {
+        const cashAccount = await tx.treasuryAccount.findUnique({ where: { code: 'CASH_MAIN' } });
+        if (cashAccount) {
+          const activeShift = await tx.cashShift.findFirst({
+            where: { status: 'OPEN', accountId: cashAccount.id },
+          });
+          const trxCode = await nextDocumentCode(tx, 'TRX', 7);
+          await tx.treasuryTransaction.create({
+            data: {
+              code: trxCode,
+              accountId: cashAccount.id,
+              cashShiftId: activeShift?.id ?? null,
+              txType: 'SALES_REFUND',
+              amount: new Prisma.Decimal((-cashRefundAmount).toFixed(2)),
+              descriptionAr: `رد مبلغ مرتجع ${code} لفاتورة ${invoice.code}`,
+              actorId: input.actorId ?? null,
+            },
+          });
+          await tx.treasuryAccount.update({
+            where: { id: cashAccount.id },
+            data: {
+              currentBalance: { decrement: new Prisma.Decimal(cashRefundAmount.toFixed(2)) },
+            },
+          });
+          if (activeShift) {
+            await tx.cashShift.update({
+              where: { id: activeShift.id },
+              data: {
+                expectedCash: { decrement: new Prisma.Decimal(cashRefundAmount.toFixed(2)) },
+              },
+            });
+          }
         }
       }
 

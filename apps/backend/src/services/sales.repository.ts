@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import type { SalesServicePort, StoredSaleInvoice } from '../routes/sales.route.js';
+import { formatCairoDayKey, getCairoStartOfDayUtc } from '../utils/cairo-date.js';
 import { roundMoney, roundQty } from '../utils/inventory-math.js';
 import {
   buildCustomerReceiptText,
@@ -170,10 +171,21 @@ export class PrismaSalesRepository {
         }
       }
 
-      const totals = calculateInvoiceTotalsWithSurcharge(
-        input.lines,
-        input.sellerCommissionRatePct,
-      );
+      // F2: Resolve seller employee & commission rate strictly from DB (never trust client-supplied rate).
+      let resolvedSellerEmployeeId: string | null = null;
+      let serverCommissionRatePct = 0;
+      if (input.sellerEmployeeId) {
+        const sellerEmp = await tx.employee.findUnique({
+          where: { id: input.sellerEmployeeId },
+          select: { id: true, isActive: true, commissionRatePct: true },
+        });
+        if (sellerEmp && sellerEmp.isActive) {
+          resolvedSellerEmployeeId = sellerEmp.id;
+          serverCommissionRatePct = toNum(sellerEmp.commissionRatePct);
+        }
+      }
+
+      const totals = calculateInvoiceTotalsWithSurcharge(input.lines, serverCommissionRatePct);
       const paidAmount = roundMoney(Math.min(totals.customerPayable, input.paidAmount));
       const remainingAmount = roundMoney(Math.max(0, totals.customerPayable - paidAmount));
 
@@ -230,8 +242,9 @@ export class PrismaSalesRepository {
       const frozenCosts = new Map<number, number>();
       const productMap = new Map<number, { id: string; isService: boolean; nameAr: string }>();
 
-      // Validate stock availability before confirming
+      // Validate stock availability before confirming (F5: aggregate duplicate lines per productId)
       if (input.confirmNow) {
+        const requestedByProduct = new Map<string, { qty: number; nameAr: string }>();
         for (let i = 0; i < input.lines.length; i++) {
           const line = input.lines[i]!;
           const maybeProduct = await tx.product.findFirst({
@@ -255,26 +268,35 @@ export class PrismaSalesRepository {
           frozenCosts.set(i, toNum(maybeProduct.movingAvgCost));
 
           if (!isService) {
-            const balance = await tx.stockBalance.findUnique({
-              where: {
-                productId_locationId: {
-                  productId: maybeProduct.id,
-                  locationId: location.id,
-                },
+            const agg = requestedByProduct.get(maybeProduct.id) ?? {
+              qty: 0,
+              nameAr: maybeProduct.nameAr,
+            };
+            agg.qty = roundQty(agg.qty + line.qty);
+            requestedByProduct.set(maybeProduct.id, agg);
+          }
+        }
+
+        for (const [prodId, reqInfo] of requestedByProduct.entries()) {
+          const balance = await tx.stockBalance.findUnique({
+            where: {
+              productId_locationId: {
+                productId: prodId,
+                locationId: location.id,
               },
-            });
-            const available = roundQty(toNum(balance?.onHandQty) - toNum(balance?.reservedQty));
-            if (available < line.qty) {
-              return {
-                invoice: null as unknown as StoredSaleInvoice,
-                replayed: false,
-                error: {
-                  status: 409,
-                  code: 'INSUFFICIENT_STOCK',
-                  messageAr: `الكمية غير كافية للصنف "${maybeProduct.nameAr}" — المتاح حالياً: ${available}`,
-                },
-              };
-            }
+            },
+          });
+          const available = roundQty(toNum(balance?.onHandQty) - toNum(balance?.reservedQty));
+          if (available < reqInfo.qty) {
+            return {
+              invoice: null as unknown as StoredSaleInvoice,
+              replayed: false,
+              error: {
+                status: 409,
+                code: 'INSUFFICIENT_STOCK',
+                messageAr: `الكمية غير كافية للصنف "${reqInfo.nameAr}" — المطلوب: ${reqInfo.qty}، المتاح حالياً: ${available}`,
+              },
+            };
           }
         }
       }
@@ -285,7 +307,7 @@ export class PrismaSalesRepository {
           sourceType: 'POS_SALE',
           customerId: customer.id,
           locationId: location.id,
-          sellerEmployeeId: input.sellerEmployeeId ?? null,
+          sellerEmployeeId: resolvedSellerEmployeeId,
           operatorId: input.actorId ?? null,
           status: input.confirmNow ? 'CONFIRMED' : 'DRAFT',
           baseSubtotal: new Prisma.Decimal(totals.baseSubtotal.toFixed(2)),
@@ -569,16 +591,11 @@ export class PrismaSalesRepository {
     invoices: StoredSaleInvoice[];
   }> {
     const client = this.getClient();
-    const todayCairo = new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'Africa/Cairo',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).format(new Date());
+    const todayCairo = formatCairoDayKey(new Date());
     const targetDate = dateIso && /^\d{4}-\d{2}-\d{2}$/.test(dateIso) ? dateIso : todayCairo;
 
-    const startOfDay = new Date(`${targetDate}T00:00:00.000+02:00`);
-    const endOfDay = new Date(`${targetDate}T23:59:59.999+02:00`);
+    const startOfDay = getCairoStartOfDayUtc(targetDate);
+    const endOfDay = new Date(startOfDay.getTime() + 24 * 60 * 60 * 1000 - 1);
 
     const rows = await client.salesInvoice.findMany({
       where: {
@@ -590,6 +607,7 @@ export class PrismaSalesRepository {
       },
       include: {
         customer: { select: { name: true, phone: true } },
+        sellerEmployee: { select: { fullName: true } },
         lines: true,
       },
       orderBy: { createdAt: 'desc' },

@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client';
+import { formatCairoDayKey, getCairoStartOfDayUtc } from '../utils/cairo-date.js';
 import { roundMoney } from '../utils/inventory-math.js';
 import { getPrismaClient } from './database.service.js';
 import { DatabaseUnavailableError } from './identity.repository.js';
@@ -108,17 +109,10 @@ export class PrismaSettingsAndReportsRepository {
     const client = this.getClient();
     const safeDays = days === 7 || days === 90 ? days : 30;
     const now = new Date();
-    // Compute start-of-day boundary consistently in Africa/Cairo (independent of server OS timezone)
-    const dayKey = (d: Date) =>
-      new Intl.DateTimeFormat('en-CA', {
-        timeZone: 'Africa/Cairo',
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-      }).format(d);
+    // Compute start-of-day boundary consistently in Africa/Cairo (DST-aware: UTC+2 winter / UTC+3 summer)
+    const dayKey = formatCairoDayKey;
     const cairoTodayStr = dayKey(now);
-    const [cy, cm, cd] = cairoTodayStr.split('-').map(Number);
-    const cairoStartUtc = new Date(Date.UTC(cy!, cm! - 1, cd!, 0, 0, 0) - 2 * 60 * 60 * 1000);
+    const cairoStartUtc = getCairoStartOfDayUtc(cairoTodayStr);
     const since = new Date(cairoStartUtc.getTime() - (safeDays - 1) * 24 * 60 * 60 * 1000);
 
     const [

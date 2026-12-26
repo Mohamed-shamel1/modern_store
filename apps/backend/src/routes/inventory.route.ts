@@ -46,6 +46,7 @@ export interface InventoryServicePort {
     locationCode: string;
     landedCostAmount: number;
     paidAmount: number;
+    actorId?: string | null;
     lines: Array<{ productId: string; qty: number; unitCost: number }>;
   }): Promise<InMemoryPurchaseResult>;
 }
@@ -293,7 +294,10 @@ export function createInventoryRouter(
         return;
       }
       try {
-        const receipt = await service.confirmPurchaseReceipt(parsed.data);
+        const receipt = await service.confirmPurchaseReceipt({
+          ...parsed.data,
+          actorId: req.authUser?.userId ?? null,
+        });
         res.status(receipt.replayed ? 200 : 201).json({ receipt });
       } catch (error) {
         if (error instanceof InventoryDomainError) {

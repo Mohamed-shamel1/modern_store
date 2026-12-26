@@ -309,10 +309,15 @@ export function createSalesRouter(service: SalesServicePort, sessions: SessionSt
       return;
     }
     try {
+      const isOwner = req.authUser!.role === 'OWNER';
+      // F2: STAFF cannot attribute a sale to another employee; commission rate is loaded server-side from Employee.
+      const resolvedSellerEmployeeId = isOwner
+        ? (parsed.data.sellerEmployeeId ?? req.authUser!.employeeId)
+        : req.authUser!.employeeId;
       const result = await service.createInvoice({
         ...parsed.data,
         actorId: req.authUser!.userId,
-        sellerEmployeeId: parsed.data.sellerEmployeeId ?? req.authUser!.employeeId,
+        sellerEmployeeId: resolvedSellerEmployeeId,
       });
       if (result.error) {
         res.status(result.error.status).json({
@@ -331,6 +336,17 @@ export function createSalesRouter(service: SalesServicePort, sessions: SessionSt
         res.status(503).json({
           code: 'DATABASE_UNAVAILABLE',
           messageAr: 'قاعدة البيانات المحلية غير متصلة حالياً',
+        });
+        return;
+      }
+      if (
+        error instanceof Error &&
+        error.message.includes('chk_stock_balances_on_hand_non_negative')
+      ) {
+        res.status(409).json({
+          code: 'INSUFFICIENT_STOCK',
+          messageAr:
+            'الكمية غير كافية في المخزون لإتمام البيع — يرجى تحديث الأرصدة والمحاولة مرة أخرى',
         });
         return;
       }

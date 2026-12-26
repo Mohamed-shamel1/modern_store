@@ -63,6 +63,22 @@ export class PrismaTreasuryRepository {
       const cashAccount = await tx.treasuryAccount.findUniqueOrThrow({
         where: { code: 'CASH_MAIN' },
       });
+      // #9: Enforce single open shift per cash drawer
+      const existingOpen = await tx.cashShift.findFirst({
+        where: { accountId: cashAccount.id, status: 'OPEN' },
+      });
+      if (existingOpen) {
+        const err = new Error(
+          'توجد وردية مفتوحة بالفعل — يرجى إغلاق الوردية الحالية أولاً',
+        ) as Error & {
+          status?: number;
+          code?: string;
+        };
+        err.status = 409;
+        err.code = 'SHIFT_ALREADY_OPEN';
+        throw err;
+      }
+      // #8: Do NOT overwrite CASH_MAIN currentBalance when opening a shift
       const rounded = roundMoney(openingCash);
       const created = await tx.cashShift.create({
         data: {
@@ -72,10 +88,6 @@ export class PrismaTreasuryRepository {
           expectedCash: new Prisma.Decimal(rounded.toFixed(2)),
           openedById: actorId ?? null,
         },
-      });
-      await tx.treasuryAccount.update({
-        where: { id: cashAccount.id },
-        data: { currentBalance: new Prisma.Decimal(rounded.toFixed(2)) },
       });
       return {
         id: created.id,
