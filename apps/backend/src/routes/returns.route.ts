@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { createAuthMiddleware } from '../middleware/auth.middleware.js';
+import { type AuthenticatedRequest, createAuthMiddleware } from '../middleware/auth.middleware.js';
 import { DatabaseUnavailableError, type SessionStore } from '../services/identity.repository.js';
 import { PrismaReturnsRepository, ReturnsDomainError } from '../services/returns.repository.js';
 import {
@@ -56,7 +56,7 @@ export function createReturnsRouter(
     }
   });
 
-  router.post('/db-confirm', async (req, res) => {
+  router.post('/db-confirm', async (req: AuthenticatedRequest, res) => {
     const parsed = dbConfirmReturnSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({
@@ -66,7 +66,10 @@ export function createReturnsRouter(
       return;
     }
     try {
-      const result = await repo.confirmReturn(parsed.data);
+      const result = await repo.confirmReturn({
+        ...parsed.data,
+        actorId: req.authUser?.userId ?? null,
+      });
       res.status(result.replayed ? 200 : 201).json({
         messageAr: 'تم تسجيل المرتجع وعكس العمولة وتحديث المخزون بنجاح',
         ...result,

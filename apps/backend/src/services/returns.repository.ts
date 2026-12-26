@@ -8,6 +8,33 @@ import { getPrismaClient } from './database.service.js';
 import { DatabaseUnavailableError } from './identity.repository.js';
 import { nextDocumentCode } from './sequence.service.js';
 
+/**
+ * R1: Pure return settlement math — reduces outstanding invoice debt FIRST,
+ * and refunds ONLY the remaining excess in cash (never double-refunds partial payments).
+ */
+export function calculateReturnSettlement(params: {
+  refundCustomerAmt: number;
+  currentPaid: number;
+  currentRemaining: number;
+}): {
+  debtReduction: number;
+  cashRefundAmount: number;
+  nextRemaining: number;
+  nextPaid: number;
+} {
+  const refund = roundMoney(Math.max(0, params.refundCustomerAmt));
+  const remaining = roundMoney(Math.max(0, params.currentRemaining));
+  const paid = roundMoney(Math.max(0, params.currentPaid));
+  const debtReduction = roundMoney(Math.min(remaining, refund));
+  const cashRefundAmount = roundMoney(Math.min(paid, Math.max(0, refund - debtReduction)));
+  return {
+    debtReduction,
+    cashRefundAmount,
+    nextRemaining: roundMoney(Math.max(0, remaining - debtReduction)),
+    nextPaid: roundMoney(Math.max(0, paid - cashRefundAmount)),
+  };
+}
+
 function toNum(value: Prisma.Decimal | number | null | undefined): number {
   if (value === null || value === undefined) return 0;
   return typeof value === 'number' ? value : value.toNumber();
@@ -191,16 +218,18 @@ export class PrismaReturnsRepository {
         },
       });
 
-      // Reduce invoice remaining debt first (if credit balance exists)
-      const currentRemaining = toNum(invoice.remainingAmount);
-      const debtReduction = Math.min(currentRemaining, reversal.refundCustomerAmt);
-      if (debtReduction > 0) {
+      // R1: Reduce remaining debt FIRST, refund ONLY excess in cash, and decrement invoice.paidAmount accordingly
+      const settlement = calculateReturnSettlement({
+        refundCustomerAmt: reversal.refundCustomerAmt,
+        currentPaid: toNum(invoice.paidAmount),
+        currentRemaining: toNum(invoice.remainingAmount),
+      });
+      if (settlement.debtReduction > 0 || settlement.cashRefundAmount > 0) {
         await tx.salesInvoice.update({
           where: { id: invoice.id },
           data: {
-            remainingAmount: new Prisma.Decimal(
-              roundMoney(currentRemaining - debtReduction).toFixed(2),
-            ),
+            remainingAmount: new Prisma.Decimal(settlement.nextRemaining.toFixed(2)),
+            paidAmount: new Prisma.Decimal(settlement.nextPaid.toFixed(2)),
           },
         });
       }
@@ -287,9 +316,8 @@ export class PrismaReturnsRepository {
         }
       }
 
-      // #10: Record cash refund in Treasury & active shift when refunding a previously paid amount
-      const invoicePaid = toNum(invoice.paidAmount);
-      const cashRefundAmount = roundMoney(Math.min(invoicePaid, reversal.refundCustomerAmt));
+      // #10 & R1: Deduct ONLY the netted cash refund amount from Treasury & active shift
+      const cashRefundAmount = settlement.cashRefundAmount;
       if (cashRefundAmount > 0) {
         const cashAccount = await tx.treasuryAccount.findUnique({ where: { code: 'CASH_MAIN' } });
         if (cashAccount) {

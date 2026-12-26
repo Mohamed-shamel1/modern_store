@@ -32,11 +32,16 @@ function getCairoOffsetMinutes(utcInstant: Date): number {
 
 /**
  * Converts a Cairo wall-clock calendar day (YYYY-MM-DD) into the exact UTC Date
- * representing 00:00:00.000 Africa/Cairo on that day (DST-aware).
+ * representing 00:00:00.000 Africa/Cairo on that day (DST-aware including transition nights).
  */
 export function getCairoStartOfDayUtc(dayKey: string): Date {
   const [y, m, d] = dayKey.split('-').map(Number);
-  const roughUtc = new Date(Date.UTC(y!, m! - 1, d!, 0, 0, 0));
-  const offsetMin = getCairoOffsetMinutes(roughUtc);
-  return new Date(roughUtc.getTime() - offsetMin * 60 * 1000);
+  const wallUtc = new Date(Date.UTC(y!, m! - 1, d!, 0, 0, 0));
+  const firstOffsetMin = getCairoOffsetMinutes(wallUtc);
+  const candidate = new Date(wallUtc.getTime() - firstOffsetMin * 60 * 1000);
+  // Re-evaluate offset at candidate instant so midnight DST transitions resolve cleanly
+  const finalOffsetMin = getCairoOffsetMinutes(candidate);
+  return finalOffsetMin === firstOffsetMin
+    ? candidate
+    : new Date(wallUtc.getTime() - finalOffsetMin * 60 * 1000);
 }

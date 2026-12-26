@@ -359,6 +359,7 @@ export function createSalesRouter(service: SalesServicePort, sessions: SessionSt
     const collectSchema = z.object({
       amount: z.number().positive('المبلغ يجب أن يكون أكبر من صفر'),
       accountCode: z.enum(['CASH_MAIN', 'VODAFONE_CASH', 'INSTAPAY']).default('CASH_MAIN'),
+      idempotencyKey: z.string().trim().min(4).optional(),
     });
     const parsed = collectSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -374,6 +375,7 @@ export function createSalesRouter(service: SalesServicePort, sessions: SessionSt
           invoiceId: string;
           amount: number;
           accountCode: 'CASH_MAIN' | 'VODAFONE_CASH' | 'INSTAPAY';
+          idempotencyKey?: string;
           actorId?: string | null;
         }) => Promise<{
           invoice?: StoredSaleInvoice;
@@ -391,6 +393,7 @@ export function createSalesRouter(service: SalesServicePort, sessions: SessionSt
         invoiceId: id,
         amount: parsed.data.amount,
         accountCode: parsed.data.accountCode,
+        idempotencyKey: parsed.data.idempotencyKey,
         actorId: req.authUser!.userId,
       });
       if (result.error) {

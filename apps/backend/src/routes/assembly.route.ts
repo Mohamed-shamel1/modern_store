@@ -253,7 +253,10 @@ export function createAssemblyRouter(store: AssemblyServicePort, sessions: Sessi
       return;
     }
     try {
-      const result = await store.completeAssembly(parsed.data);
+      const result = await store.completeAssembly({
+        ...parsed.data,
+        actorId: req.authUser?.userId ?? null,
+      } as Parameters<typeof store.completeAssembly>[0]);
       res.status(result.replayed ? 200 : 201).json(result);
     } catch (error) {
       if (error instanceof InsufficientStockError) {

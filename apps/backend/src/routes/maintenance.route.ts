@@ -280,7 +280,10 @@ export function createMaintenanceRouter(
       return;
     }
     try {
-      const order = await store.createIntake(parsed.data);
+      const order = await store.createIntake({
+        ...parsed.data,
+        actorId: req.authUser?.userId ?? null,
+      } as Parameters<typeof store.createIntake>[0]);
       res.status(201).json({ order });
     } catch (error) {
       if (error instanceof DatabaseUnavailableError) {

@@ -213,8 +213,23 @@ export class PrismaAssemblyRepository {
         nextOnHand: number;
       }> = [];
 
-      let componentsTotalCost = 0;
+      // #30: Aggregate repeated components by productId before checking stock & deducting
+      const aggregatedMap = new Map<
+        string,
+        { productId: string; productNameAr: string; actualQty: number }
+      >();
       for (const comp of input.components) {
+        const existing = aggregatedMap.get(comp.productId);
+        if (existing) {
+          existing.actualQty = roundQty(existing.actualQty + comp.actualQty);
+        } else {
+          aggregatedMap.set(comp.productId, { ...comp });
+        }
+      }
+      const uniqueComponents = Array.from(aggregatedMap.values());
+
+      let componentsTotalCost = 0;
+      for (const comp of uniqueComponents) {
         const product = await tx.product.findUnique({ where: { id: comp.productId } });
         const allBalances = await tx.stockBalance.findMany({
           where: { productId: comp.productId },

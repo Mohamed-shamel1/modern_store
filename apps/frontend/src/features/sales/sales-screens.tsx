@@ -149,7 +149,6 @@ export function PosScreen(): React.JSX.Element {
           customerPhone: customerPhone.trim() || null,
           paymentMethod,
           paidAmount: computedPaid,
-          sellerCommissionRatePct: 0,
           confirmNow,
           lines: cart.map((l) => ({
             id: l.productId,
@@ -620,6 +619,9 @@ function InvoiceThermalPanel({
   const [collectAccount, setCollectAccount] = React.useState<
     'CASH_MAIN' | 'VODAFONE_CASH' | 'INSTAPAY'
   >('CASH_MAIN');
+  const [collectIdempotencyKey, setCollectIdempotencyKey] = React.useState(
+    () => `col-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+  );
 
   React.useEffect(() => {
     setCollectAmt(invoice.remainingAmount > 0 ? String(invoice.remainingAmount) : '');
@@ -635,6 +637,7 @@ function InvoiceThermalPanel({
           body: JSON.stringify({
             amount: Number(collectAmt),
             accountCode: collectAccount,
+            idempotencyKey: collectIdempotencyKey,
           }),
         },
       ),
@@ -644,6 +647,7 @@ function InvoiceThermalPanel({
       void queryClient.invalidateQueries({ queryKey: ['customer-invoices'] });
       void queryClient.invalidateQueries({ queryKey: ['treasury-balances'] });
       onCollected(data.invoice);
+      setCollectIdempotencyKey(`col-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
       pushToast({
         title: data.messageAr,
         variant: 'success',

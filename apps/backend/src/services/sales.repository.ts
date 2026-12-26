@@ -468,6 +468,7 @@ export class PrismaSalesRepository {
     invoiceId: string;
     amount: number;
     accountCode: 'CASH_MAIN' | 'VODAFONE_CASH' | 'INSTAPAY';
+    idempotencyKey?: string;
     actorId?: string | null;
   }): Promise<{
     invoice?: StoredSaleInvoice;
@@ -475,6 +476,26 @@ export class PrismaSalesRepository {
   }> {
     const client = this.getClient();
     return client.$transaction(async (tx) => {
+      // #12: Replay duplicate collection requests safely using unique idempotencyKey
+      if (input.idempotencyKey) {
+        const existingTrx = await tx.treasuryTransaction.findUnique({
+          where: { idempotencyKey: input.idempotencyKey },
+        });
+        if (existingTrx) {
+          const existingInv = await tx.salesInvoice.findUnique({
+            where: { id: input.invoiceId },
+            include: {
+              customer: { select: { name: true, phone: true } },
+              sellerEmployee: { select: { fullName: true } },
+              lines: true,
+            },
+          });
+          if (existingInv) {
+            return { invoice: mapInvoiceRow(existingInv) };
+          }
+        }
+      }
+
       const invoice = await tx.salesInvoice.findUnique({
         where: { id: input.invoiceId },
         include: {
@@ -529,6 +550,7 @@ export class PrismaSalesRepository {
             referenceType: 'SALES_INVOICE',
             referenceId: invoice.id,
             descriptionAr: `تحصيل دفعة آجل لفاتورة ${invoice.code} من ${invoice.customer.name}`,
+            idempotencyKey: input.idempotencyKey ?? null,
             actorId: input.actorId ?? null,
           },
         });

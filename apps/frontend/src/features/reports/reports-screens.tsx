@@ -105,12 +105,14 @@ export function StocktakingScreen(): React.JSX.Element {
     onSuccess: (data, row) => {
       const key = `${row.productId}-${row.locationCode}`;
       const counted = counts[key] ?? row.onHandQty;
+      const beforeQty = data.balanceBefore ?? row.onHandQty;
+      const afterQty = data.balanceAfter ?? counted;
       const entry: ApprovedAdjustmentLog = {
-        id: `${key}-${Date.now()}`,
+        id: data.sessionCode ?? `${key}-${Date.now()}`,
         productNameAr: row.productNameAr,
         locationCode: row.locationCode,
-        beforeQty: row.onHandQty,
-        afterQty: counted,
+        beforeQty,
+        afterQty,
         varianceQty: data.varianceQty,
         reasonAr,
         at: new Date().toISOString(),
@@ -120,13 +122,13 @@ export function StocktakingScreen(): React.JSX.Element {
       void queryClient.invalidateQueries({ queryKey: ['catalog-products'] });
 
       pushToast({
-        title: `تم اعتماد جرد "${row.productNameAr}"`,
-        description: `تم تعديل الرصيد من ${row.onHandQty} إلى ${counted}`,
+        title: `تم اعتماد جرد "${row.productNameAr}"${data.sessionCode ? ` (${data.sessionCode})` : ''}`,
+        description: `تم تعديل الرصيد من ${beforeQty} إلى ${afterQty}`,
         variant: 'success',
         impacts: [
           {
             area: 'رصيد المخزون',
-            detail: `الموقع (${LOCATION_LABELS[row.locationCode] ?? row.locationCode}): ${row.onHandQty} ← ${counted}`,
+            detail: `الموقع (${LOCATION_LABELS[row.locationCode] ?? row.locationCode}): ${beforeQty} ← ${afterQty}`,
           },
           {
             area: 'سجل الحركات',

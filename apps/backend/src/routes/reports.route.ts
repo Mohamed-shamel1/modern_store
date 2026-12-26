@@ -7,6 +7,7 @@ import { getPrismaClient } from '../services/database.service.js';
 import { DatabaseUnavailableError, type SessionStore } from '../services/identity.repository.js';
 import { PrismaSettingsAndReportsRepository } from '../services/reports.repository.js';
 import { nextDocumentCode } from '../services/sequence.service.js';
+import { getCairoStartOfDayUtc } from '../utils/cairo-date.js';
 import { roundMoney, roundQty } from '../utils/inventory-math.js';
 
 /**
@@ -295,8 +296,10 @@ export function createReportsRouter(sessions: SessionStore): Router {
     const dateFilter =
       fromParam || toParam
         ? {
-            gte: fromParam ? new Date(`${fromParam}T00:00:00.000+02:00`) : undefined,
-            lte: toParam ? new Date(`${toParam}T23:59:59.999+02:00`) : undefined,
+            gte: fromParam ? getCairoStartOfDayUtc(fromParam) : undefined,
+            lte: toParam
+              ? new Date(getCairoStartOfDayUtc(toParam).getTime() + 24 * 60 * 60 * 1000 - 1)
+              : undefined,
           }
         : undefined;
 
@@ -308,7 +311,15 @@ export function createReportsRouter(sessions: SessionStore): Router {
             ...(dateFilter ? { createdAt: dateFilter } : {}),
           },
           include: {
-            lines: { select: { qty: true, frozenUnitCost: true, returnedQty: true } },
+            lines: {
+              select: {
+                qty: true,
+                frozenUnitCost: true,
+                returnedQty: true,
+                baseUnitPrice: true,
+                discountAmount: true,
+              },
+            },
           },
         }),
         prisma.expense.aggregate({
@@ -317,11 +328,23 @@ export function createReportsRouter(sessions: SessionStore): Router {
         }),
       ]);
 
+      // #15: Subtract returned base amounts from revenue consistently with COGS
       const netBaseRevenue = roundMoney(
-        invoices.reduce(
-          (sum, inv) => sum + (Number(inv.baseSubtotal) - Number(inv.discountAmount)),
-          0,
-        ),
+        invoices.reduce((sum, inv) => {
+          const returnedBase = inv.lines.reduce((rSum, l) => {
+            const totalQty = Number(l.qty);
+            const retQty = Number(l.returnedQty);
+            if (retQty <= 0 || totalQty <= 0) return rSum;
+            const lineBase = Math.max(
+              0,
+              totalQty * Number(l.baseUnitPrice) - Number(l.discountAmount),
+            );
+            return rSum + lineBase * (retQty / totalQty);
+          }, 0);
+          return (
+            sum + Math.max(0, Number(inv.baseSubtotal) - Number(inv.discountAmount) - returnedBase)
+          );
+        }, 0),
       );
       const cogsFrozenIssueCost = roundMoney(
         invoices.reduce(
