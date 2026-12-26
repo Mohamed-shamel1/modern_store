@@ -39,7 +39,9 @@ function mapInvoiceRow(row: {
   commissionAmount: Prisma.Decimal;
   customerPayable: Prisma.Decimal;
   idempotencyKey: string | null;
+  createdAt?: Date;
   customer: { name: string; phone: string | null };
+  sellerEmployee?: { fullName: string } | null;
   lines: Array<{
     id: string;
     descriptionAr: string;
@@ -82,6 +84,8 @@ function mapInvoiceRow(row: {
     paidAmount,
     remainingAmount,
     paymentMethod: remainingAmount > 0 ? 'CREDIT' : 'CASH',
+    createdAt: row.createdAt ? row.createdAt.toISOString() : undefined,
+    sellerName: row.sellerEmployee?.fullName ?? undefined,
     totals: {
       baseSubtotal: toNum(row.baseSubtotal),
       discountAmount: toNum(row.discountAmount),
@@ -312,6 +316,7 @@ export class PrismaSalesRepository {
         },
         include: {
           customer: { select: { name: true, phone: true } },
+          sellerEmployee: { select: { fullName: true } },
           lines: true,
         },
       });
@@ -332,11 +337,10 @@ export class PrismaSalesRepository {
               },
             },
           });
-          const nextOnHand = roundQty(toNum(balance.onHandQty) - line.qty);
-          await tx.stockBalance.update({
+          const updatedBalance = await tx.stockBalance.update({
             where: { id: balance.id },
             data: {
-              onHandQty: new Prisma.Decimal(nextOnHand.toFixed(3)),
+              onHandQty: { decrement: new Prisma.Decimal(line.qty.toFixed(3)) },
               lastMovementAt: now,
             },
           });
@@ -346,7 +350,7 @@ export class PrismaSalesRepository {
               locationId: location.id,
               movementType: 'SALE_ISSUE',
               qtyDelta: new Prisma.Decimal((-line.qty).toFixed(3)),
-              balanceAfter: new Prisma.Decimal(nextOnHand.toFixed(3)),
+              balanceAfter: updatedBalance.onHandQty,
               unitCost: new Prisma.Decimal(unitCost.toFixed(2)),
               totalCost: new Prisma.Decimal(roundMoney(line.qty * unitCost).toFixed(2)),
               referenceType: 'SALES_INVOICE',
@@ -544,6 +548,7 @@ export class PrismaSalesRepository {
         },
         include: {
           customer: { select: { name: true, phone: true } },
+          sellerEmployee: { select: { fullName: true } },
           lines: true,
         },
       });

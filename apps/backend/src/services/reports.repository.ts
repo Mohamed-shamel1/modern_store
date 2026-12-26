@@ -108,9 +108,18 @@ export class PrismaSettingsAndReportsRepository {
     const client = this.getClient();
     const safeDays = days === 7 || days === 90 ? days : 30;
     const now = new Date();
-    const since = new Date();
-    since.setHours(0, 0, 0, 0);
-    since.setDate(since.getDate() - (safeDays - 1));
+    // Compute start-of-day boundary consistently in Africa/Cairo (independent of server OS timezone)
+    const dayKey = (d: Date) =>
+      new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Africa/Cairo',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(d);
+    const cairoTodayStr = dayKey(now);
+    const [cy, cm, cd] = cairoTodayStr.split('-').map(Number);
+    const cairoStartUtc = new Date(Date.UTC(cy!, cm! - 1, cd!, 0, 0, 0) - 2 * 60 * 60 * 1000);
+    const since = new Date(cairoStartUtc.getTime() - (safeDays - 1) * 24 * 60 * 60 * 1000);
 
     const [
       invoices,
@@ -127,10 +136,13 @@ export class PrismaSettingsAndReportsRepository {
           sellerEmployee: { select: { fullName: true } },
           lines: {
             select: {
+              productId: true,
               descriptionAr: true,
               qty: true,
               returnedQty: true,
               frozenUnitCost: true,
+              baseUnitPrice: true,
+              discountAmount: true,
               customerLineTotal: true,
             },
           },
@@ -168,14 +180,6 @@ export class PrismaSettingsAndReportsRepository {
         },
       }),
     ]);
-
-    const dayKey = (d: Date) =>
-      new Intl.DateTimeFormat('en-CA', {
-        timeZone: 'Africa/Cairo',
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-      }).format(d);
 
     const trendMap = new Map<
       string,
@@ -221,22 +225,39 @@ export class PrismaSettingsAndReportsRepository {
         profit: 0,
       };
       const payable = toNum(inv.customerPayable);
-      const baseNet = toNum(inv.baseSubtotal) - toNum(inv.discountAmount);
       let invCogs = 0;
+      let invReturnedBase = 0;
       for (const l of inv.lines) {
-        const netQty = Math.max(0, toNum(l.qty) - toNum(l.returnedQty));
+        const totalQty = toNum(l.qty);
+        const retQty = toNum(l.returnedQty);
+        const netQty = Math.max(0, totalQty - retQty);
         invCogs += netQty * toNum(l.frozenUnitCost);
+        if (retQty > 0 && totalQty > 0) {
+          const lineNetBase = Math.max(
+            0,
+            totalQty * toNum(l.baseUnitPrice) - toNum(l.discountAmount),
+          );
+          invReturnedBase += lineNetBase * (retQty / totalQty);
+        }
         if (netQty > 0) {
-          const prev = productStats.get(l.descriptionAr) ?? {
+          const productKey = l.productId ?? l.descriptionAr;
+          const prev = productStats.get(productKey) ?? {
             nameAr: l.descriptionAr,
             revenue: 0,
             qty: 0,
           };
-          prev.revenue = roundMoney(prev.revenue + toNum(l.customerLineTotal));
+          const unitBase =
+            totalQty > 0
+              ? Math.max(0, totalQty * toNum(l.baseUnitPrice) - toNum(l.discountAmount)) / totalQty
+              : 0;
+          prev.revenue = roundMoney(prev.revenue + netQty * unitBase);
           prev.qty += netQty;
-          productStats.set(l.descriptionAr, prev);
+          productStats.set(productKey, prev);
         }
       }
+      const baseNet = roundMoney(
+        Math.max(0, toNum(inv.baseSubtotal) - toNum(inv.discountAmount) - invReturnedBase),
+      );
 
       const invGrossProfit = roundMoney(baseNet - invCogs);
       if (inv.sourceType === 'MAINTENANCE') {

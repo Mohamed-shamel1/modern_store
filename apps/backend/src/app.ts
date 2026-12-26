@@ -113,5 +113,23 @@ export function createApp(options?: CreateAppOptions): Express {
     res.status(404).json(errorPayload);
   });
 
+  // Global Express error handler (#20): prevents unhandled route errors from crashing backend process
+  app.use(
+    (err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+      if (err instanceof SyntaxError && 'body' in err) {
+        res.status(400).json({
+          code: 'INVALID_JSON',
+          messageAr: 'صيغة البيانات المرسلة غير صحيحة',
+        });
+        return;
+      }
+      console.error('[BACKEND_UNHANDLED_ERROR]', err);
+      res.status(500).json({
+        code: 'INTERNAL_ERROR',
+        messageAr: 'حدث خطأ داخلي في الخادم المحلي — يرجى المحاولة مرة أخرى',
+      });
+    },
+  );
+
   return app;
 }

@@ -80,10 +80,19 @@ export function StocktakingScreen(): React.JSX.Element {
     mutationFn: (row: StockBalanceForCount) => {
       const key = `${row.productId}-${row.locationCode}`;
       const counted = counts[key] ?? row.onHandQty;
-      return apiRequest<{ approved: boolean; varianceQty: number }>('/reports/stocktake/approve', {
+      return apiRequest<{
+        approved: boolean;
+        persisted?: boolean;
+        sessionCode?: string;
+        varianceQty: number;
+        balanceBefore?: number;
+        balanceAfter?: number;
+      }>('/reports/stocktake/approve', {
         method: 'POST',
         token,
         body: JSON.stringify({
+          productId: row.productId,
+          locationCode: row.locationCode,
           productNameAr: row.productNameAr,
           expectedQty: row.onHandQty,
           countedQty: counted,

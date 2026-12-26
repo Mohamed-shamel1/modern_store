@@ -1,8 +1,8 @@
 import * as React from 'react';
-import { Package, Plus, Search } from 'lucide-react';
+import { Plus, Search } from 'lucide-react';
 import type { ProductDto } from '@modern-store/shared-types';
 import { Input } from '@/components/ui/input';
-import { getProductImageBase64 } from '@/lib/product-images';
+import { getProductImageUrl } from '@/lib/product-images';
 import { formatCurrencyEgp } from '@/lib/utils';
 
 export interface ProductPickerGridProps {
@@ -110,8 +110,7 @@ export function ProductPickerGrid({
       ) : (
         <div className="grid max-h-[280px] grid-cols-1 gap-2.5 overflow-y-auto pl-1 sm:grid-cols-2 lg:grid-cols-3">
           {visibleProducts.map((product) => {
-            const thumb =
-              getProductImageBase64(product.id) ?? getProductImageBase64(product.internalCode);
+            const thumb = getProductImageUrl(product.id);
             const qtySelected = selectedCounts[product.id] ?? 0;
             return (
               <button
@@ -124,17 +123,14 @@ export function ProductPickerGrid({
                     : 'border-border bg-background'
                 }`}
               >
-                {thumb ? (
-                  <img
-                    src={thumb}
-                    alt={product.nameAr}
-                    className="h-12 w-12 shrink-0 rounded-lg border border-border object-cover"
-                  />
-                ) : (
-                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-border bg-muted/40 text-muted-foreground">
-                    <Package className="h-5 w-5" />
-                  </div>
-                )}
+                <img
+                  src={thumb}
+                  alt={product.nameAr}
+                  onError={(e) => {
+                    e.currentTarget.style.display = 'none';
+                  }}
+                  className="h-12 w-12 shrink-0 rounded-lg border border-border object-cover"
+                />
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-sm font-bold">{product.nameAr}</div>
                   <div className="flex items-center justify-between gap-1 text-[11px]">

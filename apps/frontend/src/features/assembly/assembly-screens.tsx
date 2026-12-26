@@ -62,6 +62,9 @@ export function AssemblyOrdersScreen(): React.JSX.Element {
   const [outputQty, setOutputQty] = React.useState('1');
   const [laborCostAmount, setLaborCostAmount] = React.useState('0');
   const [componentsCart, setComponentsCart] = React.useState<AssemblyCartItem[]>([]);
+  const [orderIdempotencyKey, setOrderIdempotencyKey] = React.useState(
+    () => `asm-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+  );
 
   const ordersQuery = useQuery({
     queryKey: ['assembly-orders', token],
@@ -139,7 +142,7 @@ export function AssemblyOrdersScreen(): React.JSX.Element {
         method: 'POST',
         token,
         body: JSON.stringify({
-          idempotencyKey: `asm-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          idempotencyKey: orderIdempotencyKey,
           finishedProductId,
           finishedProductNameAr: finished?.nameAr ?? 'منتج مجمّع',
           outputQty: Number(outputQty) || 1,
@@ -155,6 +158,7 @@ export function AssemblyOrdersScreen(): React.JSX.Element {
       setComponentsCart([]);
       setOutputQty('1');
       setLaborCostAmount('0');
+      setOrderIdempotencyKey(`asm-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`);
       void queryClient.invalidateQueries({ queryKey: ['assembly-orders'] });
       void queryClient.invalidateQueries({ queryKey: ['inventory-balances'] });
       void queryClient.invalidateQueries({ queryKey: ['catalog-products'] });

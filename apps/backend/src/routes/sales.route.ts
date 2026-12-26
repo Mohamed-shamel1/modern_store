@@ -22,10 +22,13 @@ export interface StoredSaleInvoice {
   totals: ComputedInvoiceTotals;
   customerReceiptText: string;
   idempotencyKey?: string;
+  createdAt?: string;
+  sellerName?: string;
 }
 
 const createSaleSchema = z.object({
   idempotencyKey: z.string().trim().min(4).optional(),
+  sellerEmployeeId: z.string().uuid().optional().nullable(),
   customerName: z.string().trim().min(2, 'اسم العميل مطلوب في كل فاتورة'),
   customerPhone: z.string().trim().max(40).optional().nullable(),
   paymentMethod: z.enum(['CASH', 'VODAFONE_CASH', 'INSTAPAY', 'CREDIT']).default('CASH'),
@@ -49,7 +52,12 @@ const createSaleSchema = z.object({
 export interface SalesServicePort {
   listInvoices(): StoredSaleInvoice[] | Promise<StoredSaleInvoice[]>;
   getById(id: string): StoredSaleInvoice | null | Promise<StoredSaleInvoice | null>;
-  createInvoice(input: z.infer<typeof createSaleSchema>):
+  createInvoice(
+    input: z.infer<typeof createSaleSchema> & {
+      actorId?: string | null;
+      sellerEmployeeId?: string | null;
+    },
+  ):
     | {
         invoice: StoredSaleInvoice;
         replayed: boolean;
@@ -301,7 +309,11 @@ export function createSalesRouter(service: SalesServicePort, sessions: SessionSt
       return;
     }
     try {
-      const result = await service.createInvoice(parsed.data);
+      const result = await service.createInvoice({
+        ...parsed.data,
+        actorId: req.authUser!.userId,
+        sellerEmployeeId: parsed.data.sellerEmployeeId ?? req.authUser!.employeeId,
+      });
       if (result.error) {
         res.status(result.error.status).json({
           code: result.error.code,

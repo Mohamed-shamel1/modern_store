@@ -1,47 +1,35 @@
-const STORAGE_KEY = 'modern-store-product-images-v1';
+import { apiRequest, getLocalApiBaseUrl } from '@/lib/api-client';
 
-type ImageMap = Record<string, string>;
-
-function readMap(): ImageMap {
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as unknown;
-    return parsed && typeof parsed === 'object' ? (parsed as ImageMap) : {};
-  } catch {
-    return {};
-  }
+/**
+ * Returns the local backend URL serving the product's image stored in
+ * `runtime-data/product-images/` and indexed in PostgreSQL `product_images`.
+ */
+export function getProductImageUrl(productId: string, version?: number): string {
+  const base = `${getLocalApiBaseUrl()}/catalog/products/${encodeURIComponent(productId)}/image`;
+  return version !== undefined ? `${base}?v=${version}` : base;
 }
 
-function writeMap(map: ImageMap): void {
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(map));
-  } catch {
-    // Ignore storage quota errors cleanly
-  }
-}
-
-export function getProductImageBase64(productIdOrCode: string): string | null {
-  if (!productIdOrCode) return null;
-  const map = readMap();
-  return map[productIdOrCode] ?? null;
-}
-
-export function saveProductImageBase64(keys: string[], dataUrl: string | null): void {
-  const map = readMap();
-  keys.filter(Boolean).forEach((key) => {
-    if (dataUrl) {
-      map[key] = dataUrl;
-    } else {
-      delete map[key];
-    }
-  });
-  writeMap(map);
+/**
+ * Uploads a compressed Base64 data URL image to the local backend API.
+ */
+export async function uploadProductImage(
+  productId: string,
+  dataUrl: string,
+  token: string | null,
+): Promise<{ saved: boolean; relativePath: string; sizeBytes: number }> {
+  return apiRequest<{ saved: boolean; relativePath: string; sizeBytes: number }>(
+    `/catalog/products/${encodeURIComponent(productId)}/image`,
+    {
+      method: 'POST',
+      token,
+      body: JSON.stringify({ dataUrl }),
+    },
+  );
 }
 
 /**
  * Compresses an uploaded image file locally in the browser using Canvas
- * into a small Base64 JPEG data URL (max 420px side) suitable for offline storage.
+ * into a small Base64 JPEG data URL (max 420px side) before uploading to backend.
  */
 export function fileToCompressedBase64(file: File, maxSize = 420): Promise<string> {
   return new Promise((resolve, reject) => {

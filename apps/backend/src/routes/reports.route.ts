@@ -1,10 +1,12 @@
+import { Prisma } from '@prisma/client';
 import ExcelJS from 'exceljs';
 import { Router } from 'express';
 import { z } from 'zod';
-import { createAuthMiddleware } from '../middleware/auth.middleware.js';
+import { type AuthenticatedRequest, createAuthMiddleware } from '../middleware/auth.middleware.js';
 import { getPrismaClient } from '../services/database.service.js';
 import { DatabaseUnavailableError, type SessionStore } from '../services/identity.repository.js';
 import { PrismaSettingsAndReportsRepository } from '../services/reports.repository.js';
+import { nextDocumentCode } from '../services/sequence.service.js';
 import { roundMoney, roundQty } from '../utils/inventory-math.js';
 
 /**
@@ -30,6 +32,8 @@ export function calculateOperationalProfit(params: {
 }
 
 const approveStocktakeSchema = z.object({
+  productId: z.string().uuid().optional(),
+  locationCode: z.string().trim().min(1).optional(),
   productNameAr: z.string().min(1),
   expectedQty: z.number().min(0),
   countedQty: z.number().min(0),
@@ -75,7 +79,7 @@ export function createReportsRouter(sessions: SessionStore): Router {
   const { requireAuth, requireRole } = createAuthMiddleware(sessions);
   router.use(requireAuth(), requireRole('OWNER'));
 
-  router.post('/stocktake/approve', (req, res) => {
+  router.post('/stocktake/approve', async (req: AuthenticatedRequest, res) => {
     const parsed = approveStocktakeSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({
@@ -94,12 +98,158 @@ export function createReportsRouter(sessions: SessionStore): Router {
       return;
     }
 
-    const varianceQty = roundQty(parsed.data.countedQty - parsed.data.expectedQty);
-    res.status(200).json({
-      approved: true,
-      varianceQty,
-      reasonAr: parsed.data.reasonAr,
-    });
+    const prisma = getPrismaClient();
+    const fallbackVarianceQty = roundQty(parsed.data.countedQty - parsed.data.expectedQty);
+
+    if (!parsed.data.productId || !prisma) {
+      res.status(200).json({
+        approved: true,
+        persisted: false,
+        varianceQty: fallbackVarianceQty,
+        reasonAr: parsed.data.reasonAr,
+      });
+      return;
+    }
+
+    try {
+      const result = await prisma.$transaction(async (tx) => {
+        const product = await tx.product.findUnique({ where: { id: parsed.data.productId! } });
+        if (!product) {
+          return {
+            error: {
+              status: 404,
+              code: 'PRODUCT_NOT_FOUND',
+              messageAr: 'الصنف المطلوب غير موجود في قاعدة البيانات',
+            },
+          };
+        }
+
+        const location =
+          (parsed.data.locationCode
+            ? await tx.location.findUnique({ where: { code: parsed.data.locationCode } })
+            : null) ??
+          (await tx.location.findFirst({ where: { isDefault: true } })) ??
+          (await tx.location.findFirst());
+        if (!location) {
+          return {
+            error: {
+              status: 400,
+              code: 'LOCATION_NOT_FOUND',
+              messageAr: 'الموقع المخزني غير موجود',
+            },
+          };
+        }
+
+        const existingBalance = await tx.stockBalance.findUnique({
+          where: {
+            productId_locationId: {
+              productId: product.id,
+              locationId: location.id,
+            },
+          },
+        });
+
+        const balanceBefore = existingBalance ? Number(existingBalance.onHandQty) : 0;
+        const varianceQty = roundQty(parsed.data.countedQty - balanceBefore);
+        const now = new Date();
+        const sessionCode = await nextDocumentCode(tx, 'STK', 6);
+
+        const session = await tx.stocktakeSession.create({
+          data: {
+            code: sessionCode,
+            locationId: location.id,
+            status: 'APPROVED',
+            notes: parsed.data.reasonAr,
+            createdById: req.authUser?.userId ?? null,
+            approvedAt: now,
+            items: {
+              create: [
+                {
+                  productId: product.id,
+                  expectedQty: new Prisma.Decimal(balanceBefore.toFixed(3)),
+                  countedQty: new Prisma.Decimal(parsed.data.countedQty.toFixed(3)),
+                  varianceQty: new Prisma.Decimal(varianceQty.toFixed(3)),
+                  snapshotLastMovementAt: existingBalance?.lastMovementAt ?? null,
+                  reasonAr: parsed.data.reasonAr,
+                },
+              ],
+            },
+          },
+        });
+
+        if (varianceQty !== 0) {
+          const updatedBalance = existingBalance
+            ? await tx.stockBalance.update({
+                where: { id: existingBalance.id },
+                data: {
+                  onHandQty: { increment: new Prisma.Decimal(varianceQty.toFixed(3)) },
+                  lastMovementAt: now,
+                },
+              })
+            : await tx.stockBalance.create({
+                data: {
+                  productId: product.id,
+                  locationId: location.id,
+                  onHandQty: new Prisma.Decimal(parsed.data.countedQty.toFixed(3)),
+                  reservedQty: new Prisma.Decimal(0),
+                  lastMovementAt: now,
+                },
+              });
+
+          const unitCost = Number(product.movingAvgCost);
+          await tx.stockMovement.create({
+            data: {
+              productId: product.id,
+              locationId: location.id,
+              movementType: 'STOCKTAKE_ADJUSTMENT',
+              qtyDelta: new Prisma.Decimal(varianceQty.toFixed(3)),
+              balanceAfter: updatedBalance.onHandQty,
+              unitCost: new Prisma.Decimal(unitCost.toFixed(2)),
+              totalCost: new Prisma.Decimal(
+                roundMoney(Math.abs(varianceQty) * unitCost).toFixed(2),
+              ),
+              referenceType: 'STOCKTAKE',
+              referenceId: session.id,
+              referenceCode: sessionCode,
+              actorId: req.authUser?.userId ?? null,
+              reasonAr: parsed.data.reasonAr,
+            },
+          });
+        }
+
+        return {
+          approved: true,
+          persisted: true,
+          sessionCode,
+          varianceQty,
+          balanceBefore,
+          balanceAfter: roundQty(balanceBefore + varianceQty),
+          reasonAr: parsed.data.reasonAr,
+        };
+      });
+
+      if ('error' in result && result.error) {
+        res.status(result.error.status).json({
+          code: result.error.code,
+          messageAr: result.error.messageAr,
+        });
+        return;
+      }
+
+      res.status(200).json(result);
+    } catch (error) {
+      if (error instanceof DatabaseUnavailableError) {
+        res.status(503).json({
+          code: 'DATABASE_UNAVAILABLE',
+          messageAr: 'قاعدة البيانات المحلية غير متصلة حالياً',
+        });
+        return;
+      }
+      res.status(500).json({
+        code: 'INTERNAL_ERROR',
+        messageAr: 'تعذر حفظ اعتماد الجرد في قاعدة البيانات',
+      });
+    }
   });
 
   router.get('/dashboard-analytics', async (req, res) => {

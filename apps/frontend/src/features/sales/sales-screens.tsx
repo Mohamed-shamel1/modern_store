@@ -1,16 +1,6 @@
 import * as React from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  Package,
-  Plus,
-  Printer,
-  ReceiptText,
-  Search,
-  ShoppingCart,
-  Tag,
-  Trash2,
-  Users,
-} from 'lucide-react';
+import { Plus, Printer, ReceiptText, Search, ShoppingCart, Tag, Trash2, Users } from 'lucide-react';
 import type { ProductDto } from '@modern-store/shared-types';
 import { DataTable, type DataTableColumn } from '@/components/shared/data-table';
 import { FormField } from '@/components/shared/form-field';
@@ -27,7 +17,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { apiRequest } from '@/lib/api-client';
-import { getProductImageBase64 } from '@/lib/product-images';
+import { getProductImageUrl } from '@/lib/product-images';
 import { formatCurrencyEgp } from '@/lib/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useToastStore } from '@/stores/toast.store';
@@ -60,6 +50,9 @@ export function PosScreen(): React.JSX.Element {
   const [productSearch, setProductSearch] = React.useState('');
   const [categoryFilter, setCategoryFilter] = React.useState('ALL');
   const [cart, setCart] = React.useState<CartLine[]>([]);
+  const [idempotencyKey, setIdempotencyKey] = React.useState(
+    () => `pos-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+  );
   const [lastInvoiceMeta, setLastInvoiceMeta] = React.useState<{
     code: string;
     customerName: string;
@@ -147,83 +140,80 @@ export function PosScreen(): React.JSX.Element {
           ? Number(paidAmountInput)
           : subtotal;
 
-      return apiRequest<{ invoice: { code: string; customerReceiptText: string } }>(
-        '/sales/invoices',
-        {
-          method: 'POST',
-          token,
-          body: JSON.stringify({
-            idempotencyKey: confirmNow
-              ? `pos-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
-              : undefined,
-            customerName: customerName.trim(),
-            customerPhone: customerPhone.trim() || null,
-            paymentMethod,
-            paidAmount: computedPaid,
-            sellerCommissionRatePct: 0,
-            confirmNow,
-            lines: cart.map((l) => ({
-              id: l.productId,
-              descriptionAr: l.descriptionAr,
-              qty: l.qty,
-              baseUnitPrice: l.baseUnitPrice,
-            })),
-          }),
-        },
-      );
+      return apiRequest<{ invoice: SaleInvoiceRow }>('/sales/invoices', {
+        method: 'POST',
+        token,
+        body: JSON.stringify({
+          idempotencyKey: confirmNow ? idempotencyKey : undefined,
+          customerName: customerName.trim(),
+          customerPhone: customerPhone.trim() || null,
+          paymentMethod,
+          paidAmount: computedPaid,
+          sellerCommissionRatePct: 0,
+          confirmNow,
+          lines: cart.map((l) => ({
+            id: l.productId,
+            descriptionAr: l.descriptionAr,
+            qty: l.qty,
+            baseUnitPrice: l.baseUnitPrice,
+          })),
+        }),
+      });
     },
     onSuccess: (data, confirmNow) => {
-      const computedPaid = isCredit
-        ? Number(paidAmountInput || 0)
-        : paidAmountInput !== ''
-          ? Number(paidAmountInput)
-          : subtotal;
-      const remaining = Math.max(0, subtotal - computedPaid);
+      const saved = data.invoice;
+      const savedLines = saved.totals?.lines ?? [];
+      const savedTotal = saved.totals?.customerPayable ?? 0;
+      const savedPaid = saved.paidAmount ?? 0;
+      const savedRemaining = saved.remainingAmount ?? 0;
       const firstProduct = products.find((p) => p.id === cart[0]?.productId);
 
       setLastInvoiceMeta({
-        code: data.invoice.code,
-        customerName: customerName.trim(),
+        code: saved.code,
+        customerName: saved.customerName,
         paymentMethodLabel: paymentLabelMap[paymentMethod],
-        items: cart.map((l) => ({
+        items: savedLines.map((l) => ({
           name: l.descriptionAr,
           qty: l.qty,
-          unitPrice: l.baseUnitPrice,
-          lineTotal: l.qty * l.baseUnitPrice,
+          unitPrice: l.customerUnitPrice ?? (l.qty > 0 ? l.customerLineTotal / l.qty : 0),
+          lineTotal: l.customerLineTotal,
         })),
-        totalAmount: subtotal,
-        paidAmount: computedPaid,
-        remainingAmount: remaining,
-        operatorName: operatorName.trim() || currentUser?.displayNameAr || 'موظف المحل',
-        createdAt: new Date().toISOString(),
+        totalAmount: savedTotal,
+        paidAmount: savedPaid,
+        remainingAmount: savedRemaining,
+        operatorName:
+          (saved as { sellerName?: string }).sellerName ||
+          operatorName.trim() ||
+          currentUser?.displayNameAr ||
+          'موظف المحل',
+        createdAt: (saved as { createdAt?: string }).createdAt || new Date().toISOString(),
         firstProductCode: firstProduct?.internalCode,
-        firstProductName: firstProduct?.nameAr,
+        firstProductName: savedLines[0]?.descriptionAr ?? firstProduct?.nameAr,
       });
       setCart([]);
       setPaidAmountInput('');
+      setIdempotencyKey(`pos-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
       void queryClient.invalidateQueries({ queryKey: ['sales-invoices'] });
       void queryClient.invalidateQueries({ queryKey: ['sales-customers'] });
       void queryClient.invalidateQueries({ queryKey: ['inventory-balances'] });
       void queryClient.invalidateQueries({ queryKey: ['catalog-products'] });
       pushToast({
-        title: confirmNow
-          ? `تم تأكيد الفاتورة ${data.invoice.code}`
-          : `تم حفظ المسودة ${data.invoice.code}`,
+        title: confirmNow ? `تم تأكيد الفاتورة ${saved.code}` : `تم حفظ المسودة ${saved.code}`,
         description: confirmNow
-          ? 'تم تنفيذ العملية وتسجيلها بنجاح.'
+          ? 'تم تنفيذ العملية وحفظها من السيرفر بنجاح.'
           : 'يمكنك مراجعة المسودة لاحقاً قبل التأكيد.',
         variant: 'success',
         impacts: confirmNow
           ? [
               { area: 'المخزون', detail: 'تم خصم الكميات المباعة وتسجيل حركة بيع لكل صنف' },
               {
-                area: remaining > 0 ? 'حساب العميل (آجل)' : 'الخزينة',
+                area: savedRemaining > 0 ? 'حساب العميل (آجل)' : 'الخزينة',
                 detail:
-                  remaining > 0
-                    ? `تم تسجيل مديونية ${formatCurrencyEgp(remaining)} على ${customerName.trim()}`
-                    : `تم توريد ${formatCurrencyEgp(computedPaid)} إلى ${paymentLabelMap[paymentMethod]}`,
+                  savedRemaining > 0
+                    ? `تم تسجيل مديونية ${formatCurrencyEgp(savedRemaining)} على ${saved.customerName}`
+                    : `تم توريد ${formatCurrencyEgp(savedPaid)} إلى ${paymentLabelMap[paymentMethod]}`,
               },
-              { area: 'الفواتير ومبيعات اليوم', detail: `أضيفت برقم تلقائي ${data.invoice.code}` },
+              { area: 'الفواتير ومبيعات اليوم', detail: `أضيفت برقم تلقائي ${saved.code}` },
             ]
           : [{ area: 'المسودات', detail: 'لم يُخصم مخزون أو أموال حتى يتم التأكيد' }],
       });
@@ -358,9 +348,7 @@ export function PosScreen(): React.JSX.Element {
             ) : (
               <div className="grid max-h-[300px] grid-cols-1 gap-2.5 overflow-y-auto pl-1 sm:grid-cols-2 lg:grid-cols-3">
                 {visibleProducts.map((product) => {
-                  const thumb =
-                    getProductImageBase64(product.id) ??
-                    getProductImageBase64(product.internalCode);
+                  const thumb = getProductImageUrl(product.id);
                   const inCartQty = cart.find((c) => c.productId === product.id)?.qty ?? 0;
                   return (
                     <button
@@ -373,17 +361,14 @@ export function PosScreen(): React.JSX.Element {
                           : 'border-border bg-background'
                       }`}
                     >
-                      {thumb ? (
-                        <img
-                          src={thumb}
-                          alt={product.nameAr}
-                          className="h-12 w-12 shrink-0 rounded-lg border border-border object-cover"
-                        />
-                      ) : (
-                        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-border bg-muted/40 text-muted-foreground">
-                          <Package className="h-5 w-5" />
-                        </div>
-                      )}
+                      <img
+                        src={thumb}
+                        alt={product.nameAr}
+                        onError={(e) => {
+                          e.currentTarget.style.display = 'none';
+                        }}
+                        className="h-12 w-12 shrink-0 rounded-lg border border-border object-cover"
+                      />
                       <div className="min-w-0 flex-1">
                         <div className="truncate text-sm font-bold">{product.nameAr}</div>
                         <div className="flex items-center justify-between gap-1 text-[11px]">

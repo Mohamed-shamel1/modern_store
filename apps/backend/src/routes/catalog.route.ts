@@ -1,4 +1,7 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { Router, type Response } from 'express';
+import { z } from 'zod';
 import {
   createCategoryAttributeSchema,
   createCategorySchema,
@@ -6,11 +9,13 @@ import {
   updateProductSchema,
 } from '@modern-store/validation';
 import type { ApiErrorResponse, ProductType } from '@modern-store/shared-types';
+import { resolveRuntimeDataRoot } from '../services/storage.service.js';
 import { type AuthenticatedRequest, createAuthMiddleware } from '../middleware/auth.middleware.js';
 import {
   type CatalogRepository,
   redactProductCostsForRole,
 } from '../services/catalog.repository.js';
+import { getPrismaClient } from '../services/database.service.js';
 import { DatabaseUnavailableError, type SessionStore } from '../services/identity.repository.js';
 
 function handleCatalogError(error: unknown, res: Response): void {
@@ -206,6 +211,88 @@ export function createCatalogRouter(repo: CatalogRepository, sessions: SessionSt
     } catch (error) {
       handleCatalogError(error, res);
     }
+  });
+
+  // N1: Persist product images on disk in runtime-data/product-images + PostgreSQL product_images
+  const uploadImageSchema = z.object({
+    dataUrl: z
+      .string()
+      .min(20)
+      .refine((v) => /^data:image\/(jpeg|jpg|png|webp);base64,/i.test(v), {
+        message: 'يجب أن تكون الصورة بصيغة JPG أو PNG أو WebP',
+      }),
+  });
+
+  router.post('/products/:id/image', requireRole('OWNER'), async (req, res) => {
+    const productId = typeof req.params.id === 'string' ? req.params.id : '';
+    if (!/^[0-9a-f-]{36}$/i.test(productId)) {
+      res.status(400).json({ code: 'INVALID_ID', messageAr: 'معرف المنتج غير صحيح' });
+      return;
+    }
+    const parsed = uploadImageSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        code: 'VALIDATION_ERROR',
+        messageAr: parsed.error.issues[0]?.message ?? 'بيانات الصورة غير صحيحة',
+      });
+      return;
+    }
+    try {
+      const match = /^data:image\/(jpeg|jpg|png|webp);base64,(.+)$/i.exec(parsed.data.dataUrl);
+      if (!match?.[2]) {
+        res.status(400).json({ code: 'INVALID_IMAGE', messageAr: 'تعذر قراءة الصورة' });
+        return;
+      }
+      const ext =
+        match[1]?.toLowerCase() === 'png'
+          ? 'png'
+          : match[1]?.toLowerCase() === 'webp'
+            ? 'webp'
+            : 'jpg';
+      const imagesDir = path.join(resolveRuntimeDataRoot(), 'product-images');
+      fs.mkdirSync(imagesDir, { recursive: true });
+      const fileName = `${productId}.${ext}`;
+      const absPath = path.join(imagesDir, fileName);
+      const buffer = Buffer.from(match[2], 'base64');
+      fs.writeFileSync(absPath, buffer);
+
+      const prisma = getPrismaClient();
+      if (prisma) {
+        await prisma.productImage.deleteMany({ where: { productId } });
+        await prisma.productImage.create({
+          data: {
+            productId,
+            relativePath: `product-images/${fileName}`,
+            isPrimary: true,
+          },
+        });
+      }
+
+      res.status(200).json({
+        saved: true,
+        relativePath: `product-images/${fileName}`,
+        sizeBytes: buffer.length,
+      });
+    } catch (error) {
+      handleCatalogError(error, res);
+    }
+  });
+
+  router.get('/products/:id/image', async (req, res) => {
+    const productId = typeof req.params.id === 'string' ? req.params.id : '';
+    if (!/^[0-9a-f-]{36}$/i.test(productId)) {
+      res.status(404).json({ code: 'IMAGE_NOT_FOUND', messageAr: 'الصورة غير موجودة' });
+      return;
+    }
+    const imagesDir = path.join(resolveRuntimeDataRoot(), 'product-images');
+    for (const ext of ['jpg', 'png', 'webp']) {
+      const candidate = path.join(imagesDir, `${productId}.${ext}`);
+      if (fs.existsSync(candidate)) {
+        res.sendFile(candidate);
+        return;
+      }
+    }
+    res.status(404).json({ code: 'IMAGE_NOT_FOUND', messageAr: 'لا توجد صورة محفوظة لهذا المنتج' });
   });
 
   return router;

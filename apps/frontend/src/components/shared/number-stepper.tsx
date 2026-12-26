@@ -35,6 +35,17 @@ export function NumberStepper({
   className,
   allowDecimal = false,
 }: NumberStepperProps): React.JSX.Element {
+  const [rawText, setRawText] = React.useState<string>(() =>
+    Number.isFinite(value) ? String(value) : String(min),
+  );
+  const [isFocused, setIsFocused] = React.useState(false);
+
+  React.useEffect(() => {
+    if (!isFocused) {
+      setRawText(Number.isFinite(value) ? String(value) : String(min));
+    }
+  }, [value, min, isFocused]);
+
   const clamp = (raw: number): number => {
     let next = Number.isFinite(raw) ? raw : min;
     if (next < min) next = min;
@@ -44,12 +55,31 @@ export function NumberStepper({
 
   const handleIncrease = () => {
     if (disabled) return;
-    onChange(clamp(value + step));
+    const next = clamp(value + step);
+    setRawText(String(next));
+    onChange(next);
   };
 
   const handleDecrease = () => {
     if (disabled) return;
-    onChange(clamp(value - step));
+    const next = clamp(value - step);
+    setRawText(String(next));
+    onChange(next);
+  };
+
+  const commitRaw = () => {
+    setIsFocused(false);
+    const trimmed = rawText.trim();
+    if (!trimmed) {
+      const next = clamp(min);
+      setRawText(String(next));
+      onChange(next);
+      return;
+    }
+    const parsed = Number(trimmed);
+    const next = Number.isFinite(parsed) ? clamp(parsed) : clamp(min);
+    setRawText(String(next));
+    onChange(next);
   };
 
   const btnSize = size === 'sm' ? 'h-9 w-9' : 'h-11 w-11';
@@ -82,19 +112,21 @@ export function NumberStepper({
         id={id}
         type="number"
         inputMode={allowDecimal ? 'decimal' : 'numeric'}
-        value={Number.isFinite(value) ? value : 0}
+        value={isFocused ? rawText : Number.isFinite(value) ? String(value) : String(min)}
         min={min}
         max={max}
         step={step}
         disabled={disabled}
         aria-label={ariaLabel}
+        onFocus={() => {
+          setIsFocused(true);
+          setRawText(Number.isFinite(value) ? String(value) : String(min));
+        }}
+        onBlur={commitRaw}
         onChange={(event) => {
+          setRawText(event.target.value);
           const parsed = Number(event.target.value);
-          if (event.target.value === '') {
-            onChange(min);
-            return;
-          }
-          if (Number.isFinite(parsed)) {
+          if (event.target.value.trim() !== '' && Number.isFinite(parsed)) {
             onChange(clamp(parsed));
           }
         }}

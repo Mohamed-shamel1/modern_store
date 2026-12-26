@@ -292,10 +292,10 @@ export class PrismaAssemblyRepository {
       // Phase 2: Consume components once
       for (let i = 0; i < componentSnapshots.length; i++) {
         const snap = componentSnapshots[i]!;
-        await tx.stockBalance.update({
+        const updatedBalance = await tx.stockBalance.update({
           where: { id: snap.balanceId },
           data: {
-            onHandQty: new Prisma.Decimal(snap.nextOnHand.toFixed(3)),
+            onHandQty: { decrement: new Prisma.Decimal(snap.actualQty.toFixed(3)) },
             lastMovementAt: now,
           },
         });
@@ -305,7 +305,7 @@ export class PrismaAssemblyRepository {
             locationId: snap.locationId,
             movementType: 'ASSEMBLY_COMPONENT_ISSUE',
             qtyDelta: new Prisma.Decimal((-snap.actualQty).toFixed(3)),
-            balanceAfter: new Prisma.Decimal(snap.nextOnHand.toFixed(3)),
+            balanceAfter: updatedBalance.onHandQty,
             unitCost: new Prisma.Decimal(snap.frozenUnitCost.toFixed(2)),
             totalCost: new Prisma.Decimal(snap.lineCost.toFixed(2)),
             referenceType: 'ASSEMBLY_ORDER',

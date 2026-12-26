@@ -240,13 +240,11 @@ export class PrismaMaintenanceRepository {
 
       const locationId = balance.locationId;
       const frozenUnitCost = toNum(product.movingAvgCost);
-      const nextOnHand = roundQty(onHand - input.qty);
       const now = new Date();
-
-      await tx.stockBalance.update({
+      const updatedBalance = await tx.stockBalance.update({
         where: { id: balance.id },
         data: {
-          onHandQty: new Prisma.Decimal(nextOnHand.toFixed(3)),
+          onHandQty: { decrement: new Prisma.Decimal(input.qty.toFixed(3)) },
           lastMovementAt: now,
         },
       });
@@ -269,7 +267,7 @@ export class PrismaMaintenanceRepository {
           locationId,
           movementType: 'MAINTENANCE_PART_ISSUE',
           qtyDelta: new Prisma.Decimal((-input.qty).toFixed(3)),
-          balanceAfter: new Prisma.Decimal(nextOnHand.toFixed(3)),
+          balanceAfter: updatedBalance.onHandQty,
           unitCost: new Prisma.Decimal(frozenUnitCost.toFixed(2)),
           totalCost: new Prisma.Decimal(roundMoney(input.qty * frozenUnitCost).toFixed(2)),
           referenceType: 'MAINTENANCE_ORDER',

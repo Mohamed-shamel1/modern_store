@@ -17,7 +17,7 @@ import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { apiRequest } from '@/lib/api-client';
-import { fileToCompressedBase64, saveProductImageBase64 } from '@/lib/product-images';
+import { fileToCompressedBase64, uploadProductImage } from '@/lib/product-images';
 import { useAuthStore } from '@/stores/auth.store';
 import { useToastStore } from '@/stores/toast.store';
 
@@ -134,9 +134,15 @@ export function ProductFormScreen({ onSaved }: { onSaved?: () => void }): React.
         token,
         body: JSON.stringify(payload),
       }),
-    onSuccess: (data) => {
-      if (imageBase64) {
-        saveProductImageBase64([data.product.id, data.product.internalCode], imageBase64);
+    onSuccess: async (data) => {
+      let imageSavedToServer = false;
+      if (imageBase64 && token) {
+        try {
+          await uploadProductImage(data.product.id, imageBase64, token);
+          imageSavedToServer = true;
+        } catch {
+          // Product creation succeeded; image upload can be retried from Product Detail page.
+        }
       }
       void queryClient.invalidateQueries({ queryKey: ['catalog-products'] });
       void queryClient.invalidateQueries({ queryKey: ['inventory-balances'] });
@@ -153,7 +159,14 @@ export function ProductFormScreen({ onSaved }: { onSaved?: () => void }): React.
               : `تم تسجيل رصيد افتتاحي (${openingQty || 0}) كحركة موثقة`,
           },
           ...(imageBase64
-            ? [{ area: 'صورة المنتج', detail: 'تم حفظ الصورة مضغوطة (Base64) محلياً بدون إنترنت' }]
+            ? [
+                {
+                  area: 'صورة المنتج',
+                  detail: imageSavedToServer
+                    ? 'تم حفظ الصورة على الخادم المحلي وقاعدة البيانات'
+                    : 'تعذر رفع الصورة الآن — يمكنك رفعها من صفحة تفاصيل المنتج',
+                },
+              ]
             : []),
         ],
       });
@@ -354,7 +367,8 @@ export function ProductFormScreen({ onSaved }: { onSaved?: () => void }): React.
               <div className="min-w-0 flex-1 space-y-2">
                 <p className="font-bold">صورة المنتج (اختياري — تُخزن مضغوطة Base64 بدون إنترنت)</p>
                 <p className="text-xs text-muted-foreground">
-                  تظهر الصورة في قائمة المنتجات، شاشة البيع الجديد، وصفحة تفاصيل المنتج.
+                  تُرفع الصورة مضغوطة وتُحفظ على الخادم المحلي (`product-images`) وتظهر في الكتالوج
+                  وشاشة البيع الجديد والتجميع.
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
                   <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-border bg-background px-3 py-2 text-sm font-semibold hover:bg-muted">

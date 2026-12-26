@@ -200,7 +200,7 @@ export function createSettingsRouter(
       );
       const { stdout } = await execFileAsync(
         pgDumpBin,
-        ['--no-owner', '--no-privileges', '--dbname', cleanDbUrl],
+        ['--clean', '--if-exists', '--no-owner', '--no-privileges', '--dbname', cleanDbUrl],
         { maxBuffer: 64 * 1024 * 1024 },
       );
 
@@ -323,7 +323,7 @@ export function createSettingsRouter(
       // FR-BKP-02: Automatic pre-restore safety snapshot before overwriting database
       const { stdout: safetyDump } = await execFileAsync(
         pgDumpBin,
-        ['--no-owner', '--no-privileges', '--dbname', cleanDbUrl],
+        ['--clean', '--if-exists', '--no-owner', '--no-privileges', '--dbname', cleanDbUrl],
         { maxBuffer: 64 * 1024 * 1024 },
       );
       const safetyEnvelope = encryptBackupPayload(Buffer.from(safetyDump, 'utf8'), passphrase, {
@@ -356,6 +356,7 @@ export function createSettingsRouter(
       fs.writeFileSync(tempSqlPath, decryptedSql);
       await execFileAsync(psqlBin, [
         '--single-transaction',
+        '--set=ON_ERROR_STOP=1',
         '--dbname',
         cleanDbUrl,
         '-f',

@@ -1,15 +1,6 @@
 import * as React from 'react';
 import { useQuery } from '@tanstack/react-query';
-import {
-  ArrowRight,
-  ImagePlus,
-  Package,
-  PackagePlus,
-  Printer,
-  Search,
-  Tag,
-  Trash2,
-} from 'lucide-react';
+import { ArrowRight, ImagePlus, Package, PackagePlus, Printer, Search, Tag } from 'lucide-react';
 import type { FixedUserRole, ProductDto, ProductType } from '@modern-store/shared-types';
 import { DataTable, type DataTableColumn } from '@/components/shared/data-table';
 import { DeviceStickerLabel } from '@/components/shared/print-preview-frames';
@@ -22,8 +13,8 @@ import { Select } from '@/components/ui/select';
 import { apiRequest } from '@/lib/api-client';
 import {
   fileToCompressedBase64,
-  getProductImageBase64,
-  saveProductImageBase64,
+  getProductImageUrl,
+  uploadProductImage,
 } from '@/lib/product-images';
 import { formatCurrencyEgp } from '@/lib/utils';
 import { useAuthStore } from '@/stores/auth.store';
@@ -90,10 +81,7 @@ export function ProductsScreen({
 
   // Product Detail Sub-Page
   if (selectedProduct) {
-    const currentImage =
-      getProductImageBase64(selectedProduct.id) ??
-      getProductImageBase64(selectedProduct.internalCode);
-    void imageVersion;
+    const currentImage = getProductImageUrl(selectedProduct.id, imageVersion);
 
     return (
       <div className="space-y-5">
@@ -122,18 +110,14 @@ export function ProductsScreen({
             </CardHeader>
             <CardContent className="space-y-5">
               <div className="flex flex-wrap items-start gap-5">
-                {currentImage ? (
-                  <img
-                    src={currentImage}
-                    alt={selectedProduct.nameAr}
-                    className="h-40 w-40 rounded-xl border border-border object-cover shadow-sm"
-                  />
-                ) : (
-                  <div className="flex h-40 w-40 flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-border bg-muted/30 text-muted-foreground">
-                    <ImagePlus className="h-9 w-9" />
-                    <span className="text-xs">بدون صورة</span>
-                  </div>
-                )}
+                <img
+                  src={currentImage}
+                  alt={selectedProduct.nameAr}
+                  onError={(e) => {
+                    e.currentTarget.style.display = 'none';
+                  }}
+                  className="h-40 w-40 rounded-xl border border-border object-cover shadow-sm"
+                />
 
                 <div className="min-w-[200px] flex-1 space-y-3">
                   <div className="grid grid-cols-2 gap-3">
@@ -180,14 +164,12 @@ export function ProductsScreen({
                           if (!file) return;
                           try {
                             const dataUrl = await fileToCompressedBase64(file);
-                            saveProductImageBase64(
-                              [selectedProduct.id, selectedProduct.internalCode],
-                              dataUrl,
-                            );
+                            await uploadProductImage(selectedProduct.id, dataUrl, token);
                             setImageVersion((v) => v + 1);
                             pushToast({
-                              title: 'تم حفظ صورة المنتج',
-                              description: 'تم تخزين الصورة مضغوطة (Base64) محلياً بدون إنترنت.',
+                              title: 'تم حفظ صورة المنتج على الخادم المحلي',
+                              description:
+                                'تم تخزين الصورة في مجلد product-images وقاعدة البيانات.',
                               variant: 'success',
                               impacts: [
                                 {
@@ -206,23 +188,6 @@ export function ProductsScreen({
                         }}
                       />
                     </label>
-                    {currentImage ? (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => {
-                          saveProductImageBase64(
-                            [selectedProduct.id, selectedProduct.internalCode],
-                            null,
-                          );
-                          setImageVersion((v) => v + 1);
-                        }}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                        <span>حذف الصورة</span>
-                      </Button>
-                    ) : null}
                   </div>
                 </div>
               </div>
@@ -269,20 +234,17 @@ export function ProductsScreen({
       key: 'name',
       header: 'اسم المنتج',
       cell: (row) => {
-        const thumb = getProductImageBase64(row.id) ?? getProductImageBase64(row.internalCode);
+        const thumb = getProductImageUrl(row.id);
         return (
           <div className="flex items-center gap-3">
-            {thumb ? (
-              <img
-                src={thumb}
-                alt={row.nameAr}
-                className="h-10 w-10 shrink-0 rounded-lg border border-border object-cover"
-              />
-            ) : (
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-border bg-muted/40 text-muted-foreground">
-                <Package className="h-4 w-4" />
-              </div>
-            )}
+            <img
+              src={thumb}
+              alt={row.nameAr}
+              onError={(e) => {
+                e.currentTarget.style.display = 'none';
+              }}
+              className="h-10 w-10 shrink-0 rounded-lg border border-border object-cover"
+            />
             <div className="min-w-0">
               <div className="truncate font-bold">{row.nameAr}</div>
               <div className="text-xs text-muted-foreground">{row.categoryNameAr}</div>

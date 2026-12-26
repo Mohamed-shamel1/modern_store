@@ -388,6 +388,9 @@ export function PurchasesScreen(): React.JSX.Element {
   const [unitCost, setUnitCost] = React.useState('');
   const [landedCostAmount, setLandedCostAmount] = React.useState('0');
   const [paidAmount, setPaidAmount] = React.useState('0');
+  const [purchaseIdempotencyKey, setPurchaseIdempotencyKey] = React.useState(
+    () => `pur-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+  );
   const [lastPurchaseMeta, setLastPurchaseMeta] = React.useState<{
     code: string;
     supplierName: string;
@@ -428,7 +431,7 @@ export function PurchasesScreen(): React.JSX.Element {
           method: 'POST',
           token,
           body: JSON.stringify({
-            idempotencyKey: `pur-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+            idempotencyKey: purchaseIdempotencyKey,
             supplierName: supplierName.trim(),
             locationCode: 'WAREHOUSE',
             landedCostAmount: Number(landedCostAmount) || 0,
@@ -460,6 +463,7 @@ export function PurchasesScreen(): React.JSX.Element {
       setUnitCost('');
       setLandedCostAmount('0');
       setPaidAmount('0');
+      setPurchaseIdempotencyKey(`pur-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
       void queryClient.invalidateQueries({ queryKey: ['inventory-balances'] });
       void queryClient.invalidateQueries({ queryKey: ['inventory-movements'] });
       void queryClient.invalidateQueries({ queryKey: ['inventory-suppliers'] });
