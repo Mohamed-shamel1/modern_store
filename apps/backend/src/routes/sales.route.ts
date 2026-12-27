@@ -316,6 +316,14 @@ export function createSalesRouter(service: SalesServicePort, sessions: SessionSt
     }
     try {
       const isOwner = req.authUser!.role === 'OWNER';
+      const hasDiscount = parsed.data.lines.some((l) => (l.discountAmount ?? 0) > 0);
+      if (hasDiscount && !isOwner) {
+        res.status(403).json({
+          code: 'OWNER_REQUIRED_FOR_DISCOUNT',
+          messageAr: 'إضافة خصم على الفاتورة متاحة لصاحب المحل (OWNER) فقط',
+        });
+        return;
+      }
       // F2: STAFF cannot attribute a sale to another employee; commission rate is loaded server-side from Employee.
       const resolvedSellerEmployeeId = isOwner
         ? (parsed.data.sellerEmployeeId ?? req.authUser!.employeeId)

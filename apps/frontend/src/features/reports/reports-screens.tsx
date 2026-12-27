@@ -439,6 +439,26 @@ export function StocktakingScreen(): React.JSX.Element {
   );
 }
 
+interface LiveProfitSoldItem {
+  invoiceCode: string;
+  sourceType: 'POS_SALE' | 'MAINTENANCE';
+  createdAt: string;
+  customerName: string;
+  descriptionAr: string;
+  qtySold: number;
+  returnedQty: number;
+  netRevenue: number;
+  frozenCost: number;
+  lineProfit: number;
+}
+
+interface LiveProfitExpenseItem {
+  categoryAr: string;
+  descriptionAr: string;
+  amount: number;
+  expenseDate: string;
+}
+
 interface LiveProfitResponse {
   invoiceCount: number;
   report: {
@@ -448,6 +468,8 @@ interface LiveProfitResponse {
     operatingExpenses: number;
     netOperationalProfit: number;
   };
+  soldItems?: LiveProfitSoldItem[];
+  expensesBreakdown?: LiveProfitExpenseItem[];
 }
 
 type ReportPeriod = 'DAILY' | 'MONTHLY' | 'YEARLY' | 'CUSTOM';
@@ -744,6 +766,121 @@ export function ReportsScreen(): React.JSX.Element {
                     </span>
                   </div>
                 </div>
+
+                {/* Itemized Sold Goods & Maintenance Breakdown */}
+                <div className="space-y-2 border-t-2 border-slate-300 pt-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-sm font-black text-slate-900">
+                      تفاصيل البضاعة المباعة والصيانة (مصدر كل جنيه دخل)
+                    </h3>
+                    <span className="text-xs text-slate-600">
+                      عدد البنود: {profitQuery.data?.soldItems?.length ?? 0}
+                    </span>
+                  </div>
+                  {(profitQuery.data?.soldItems?.length ?? 0) === 0 ? (
+                    <p className="rounded-lg border border-dashed border-slate-300 p-3 text-xs text-slate-600">
+                      لا توجد أصناف مباعة أو خدمات صيانة مؤكدة في هذه الفترة.
+                    </p>
+                  ) : (
+                    <div className="overflow-x-auto rounded-lg border border-slate-300">
+                      <table className="w-full border-collapse text-right text-xs">
+                        <thead className="bg-slate-100 text-slate-800">
+                          <tr>
+                            <th className="border-b border-slate-300 px-2 py-2 font-bold">
+                              الفاتورة
+                            </th>
+                            <th className="border-b border-slate-300 px-2 py-2 font-bold">
+                              العميل
+                            </th>
+                            <th className="border-b border-slate-300 px-2 py-2 font-bold">
+                              الصنف / الخدمة
+                            </th>
+                            <th className="border-b border-slate-300 px-2 py-2 text-center font-bold">
+                              الكمية
+                            </th>
+                            <th className="border-b border-slate-300 px-2 py-2 text-left font-bold">
+                              البيع
+                            </th>
+                            <th className="border-b border-slate-300 px-2 py-2 text-left font-bold">
+                              التكلفة
+                            </th>
+                            <th className="border-b border-slate-300 px-2 py-2 text-left font-bold">
+                              المكسب
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-200">
+                          {profitQuery.data!.soldItems!.map((item, idx) => (
+                            <tr key={`${item.invoiceCode}-${item.descriptionAr}-${idx}`}>
+                              <td className="px-2 py-1.5 font-mono text-[11px]" dir="ltr">
+                                {item.invoiceCode}
+                                {item.sourceType === 'MAINTENANCE' ? ' (صيانة)' : ''}
+                              </td>
+                              <td className="px-2 py-1.5">{item.customerName}</td>
+                              <td className="px-2 py-1.5 font-semibold">{item.descriptionAr}</td>
+                              <td className="px-2 py-1.5 text-center tabular-nums">
+                                {item.qtySold}
+                                {item.returnedQty > 0 ? ` (مرتجع ${item.returnedQty})` : ''}
+                              </td>
+                              <td className="px-2 py-1.5 text-left tabular-nums">
+                                {formatCurrencyEgp(item.netRevenue)}
+                              </td>
+                              <td className="px-2 py-1.5 text-left text-red-700 tabular-nums">
+                                {formatCurrencyEgp(item.frozenCost)}
+                              </td>
+                              <td className="px-2 py-1.5 text-left font-bold text-emerald-800 tabular-nums">
+                                {formatCurrencyEgp(item.lineProfit)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+
+                {/* Itemized Operating Expenses Breakdown */}
+                {(profitQuery.data?.expensesBreakdown?.length ?? 0) > 0 ? (
+                  <div className="space-y-2 border-t border-slate-300 pt-3">
+                    <h3 className="text-sm font-black text-slate-900">
+                      تفاصيل المصروفات التشغيلية (فين راحت المصاريف)
+                    </h3>
+                    <div className="overflow-x-auto rounded-lg border border-slate-300">
+                      <table className="w-full border-collapse text-right text-xs">
+                        <thead className="bg-slate-100 text-slate-800">
+                          <tr>
+                            <th className="border-b border-slate-300 px-2 py-1.5 font-bold">
+                              التاريخ
+                            </th>
+                            <th className="border-b border-slate-300 px-2 py-1.5 font-bold">
+                              التصنيف
+                            </th>
+                            <th className="border-b border-slate-300 px-2 py-1.5 font-bold">
+                              الوصف
+                            </th>
+                            <th className="border-b border-slate-300 px-2 py-1.5 text-left font-bold">
+                              المبلغ
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-200">
+                          {profitQuery.data!.expensesBreakdown!.map((exp, idx) => (
+                            <tr key={`${exp.expenseDate}-${exp.descriptionAr}-${idx}`}>
+                              <td className="px-2 py-1.5 tabular-nums">
+                                {exp.expenseDate.slice(0, 10)}
+                              </td>
+                              <td className="px-2 py-1.5 font-semibold">{exp.categoryAr}</td>
+                              <td className="px-2 py-1.5">{exp.descriptionAr}</td>
+                              <td className="px-2 py-1.5 text-left font-bold text-red-700 tabular-nums">
+                                {formatCurrencyEgp(exp.amount)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                ) : null}
               </div>
             ) : null}
           </A4PreviewFrame>

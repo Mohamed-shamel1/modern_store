@@ -5,6 +5,7 @@ import type { ProductDto } from '@modern-store/shared-types';
 import { DataTable, type DataTableColumn } from '@/components/shared/data-table';
 import { FormField } from '@/components/shared/form-field';
 import {
+  DeviceStickerLabel,
   StandardThermalReceipt,
   ThermalPreviewFrame,
 } from '@/components/shared/print-preview-frames';
@@ -55,6 +56,7 @@ export function MaintenanceQueueScreen(): React.JSX.Element {
   const pushToast = useToastStore((state) => state.pushToast);
   const queryClient = useQueryClient();
   const [selectedOrderId, setSelectedOrderId] = React.useState<string | null>(null);
+  const [showOrderSticker, setShowOrderSticker] = React.useState(false);
   const [partProductId, setPartProductId] = React.useState('');
   const [partQty, setPartQty] = React.useState('1');
   const [partPrice, setPartPrice] = React.useState('');
@@ -253,7 +255,10 @@ export function MaintenanceQueueScreen(): React.JSX.Element {
         <Button
           size="sm"
           variant={selectedOrderId === r.id ? 'default' : 'outline'}
-          onClick={() => setSelectedOrderId((prev) => (prev === r.id ? null : r.id))}
+          onClick={() => {
+            setSelectedOrderId((prev) => (prev === r.id ? null : r.id));
+            setShowOrderSticker(false);
+          }}
         >
           إدارة الطلب
         </Button>
@@ -414,39 +419,77 @@ export function MaintenanceQueueScreen(): React.JSX.Element {
               </div>
             </div>
 
-            {selectedOrder.invoiceCode ? (
-              <div className="flex flex-col items-center gap-3 rounded-xl border border-border bg-background p-4">
-                <StandardThermalReceipt
-                  previewTitle={`فاتورة صيانة قياسية — ${selectedOrder.invoiceCode}`}
-                  docTitle="فاتورة صيانة"
-                  docCode={selectedOrder.invoiceCode}
-                  secondaryCodeLabel="رقم الصيانة"
-                  secondaryCode={selectedOrder.code}
-                  customerName={selectedOrder.customerName}
-                  deviceSummary={selectedOrder.deviceTypeAr}
-                  items={[
-                    ...(selectedOrder.usedParts ?? []).map((p) => ({
-                      name: p.nameAr,
-                      qty: p.usedQty,
-                      unitPrice: p.usedQty > 0 ? p.lineTotal / p.usedQty : p.lineTotal,
-                      lineTotal: p.lineTotal,
-                    })),
-                    ...(selectedOrder.serviceLines ?? []).map((s) => ({
-                      name: s.descriptionAr,
-                      qty: 1,
-                      unitPrice: s.laborCharge,
-                      lineTotal: s.laborCharge,
-                    })),
-                  ]}
-                  totalAmount={selectedOrder.invoiceTotal ?? 0}
-                  footerNote="تمت الصيانة وتسليم الجهاز — يرجى الاحتفاظ بالفاتورة للضمان."
-                />
-                <Button size="lg" className="print:hidden" onClick={() => window.print()}>
-                  <Printer className="h-5 w-5" />
-                  <span>طباعة فاتورة الصيانة (80mm)</span>
-                </Button>
-              </div>
-            ) : null}
+            <div className="flex flex-col items-center gap-3 rounded-xl border border-border bg-background p-4">
+              {selectedOrder.invoiceCode ? (
+                <div className="flex flex-wrap justify-center gap-2 print:hidden">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={!showOrderSticker ? 'default' : 'outline'}
+                    onClick={() => setShowOrderSticker(false)}
+                  >
+                    <Printer className="h-4 w-4" />
+                    <span>فاتورة الصيانة ({selectedOrder.invoiceCode})</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={showOrderSticker ? 'default' : 'outline'}
+                    onClick={() => setShowOrderSticker(true)}
+                  >
+                    <Tag className="h-4 w-4" />
+                    <span>ملصق الجهاز ({selectedOrder.code})</span>
+                  </Button>
+                </div>
+              ) : null}
+
+              {showOrderSticker || !selectedOrder.invoiceCode ? (
+                <>
+                  <DeviceStickerLabel
+                    title={`ملصق تعريف الجهاز — ${selectedOrder.code} (بدون تليفون)`}
+                    productName={selectedOrder.deviceTypeAr}
+                    productCode={selectedOrder.code}
+                    invoiceCode={selectedOrder.invoiceCode ?? undefined}
+                  />
+                  <Button size="lg" className="print:hidden" onClick={() => window.print()}>
+                    <Printer className="h-5 w-5" />
+                    <span>طباعة ملصق الصيانة ({selectedOrder.code})</span>
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <StandardThermalReceipt
+                    previewTitle={`فاتورة صيانة قياسية — ${selectedOrder.invoiceCode}`}
+                    docTitle="فاتورة صيانة"
+                    docCode={selectedOrder.invoiceCode!}
+                    secondaryCodeLabel="رقم الصيانة"
+                    secondaryCode={selectedOrder.code}
+                    customerName={selectedOrder.customerName}
+                    deviceSummary={selectedOrder.deviceTypeAr}
+                    items={[
+                      ...(selectedOrder.usedParts ?? []).map((p) => ({
+                        name: p.nameAr,
+                        qty: p.usedQty,
+                        unitPrice: p.usedQty > 0 ? p.lineTotal / p.usedQty : p.lineTotal,
+                        lineTotal: p.lineTotal,
+                      })),
+                      ...(selectedOrder.serviceLines ?? []).map((s) => ({
+                        name: s.descriptionAr,
+                        qty: 1,
+                        unitPrice: s.laborCharge,
+                        lineTotal: s.laborCharge,
+                      })),
+                    ]}
+                    totalAmount={selectedOrder.invoiceTotal ?? 0}
+                    footerNote="تمت الصيانة وتسليم الجهاز — يرجى الاحتفاظ بالفاتورة للضمان."
+                  />
+                  <Button size="lg" className="print:hidden" onClick={() => window.print()}>
+                    <Printer className="h-5 w-5" />
+                    <span>طباعة فاتورة الصيانة (80mm)</span>
+                  </Button>
+                </>
+              )}
+            </div>
           </CardContent>
         </Card>
       ) : null}
@@ -582,31 +625,42 @@ export function MaintenanceIntakeScreen(): React.JSX.Element {
         </CardContent>
       </Card>
 
-      <ThermalPreviewFrame title="معاينة ملصق تعريف الجهاز (80mm — بدون تليفون)">
-        <div className="space-y-1.5 text-right">
-          <div className="flex justify-between">
-            <span className="font-bold">رقم الصيانة:</span>
-            <span dir="ltr">{createdCode ?? 'MNT-XXXXXX'}</span>
-          </div>
-          <div className="flex justify-between">
-            <span className="font-bold">العميل:</span>
-            <span>{customerName || '—'}</span>
-          </div>
-          <div className="flex justify-between">
-            <span className="font-bold">الجهاز:</span>
-            <span>{deviceType || '—'}</span>
-          </div>
-          {linkedInvoiceCode.trim() ? (
+      <div className="flex flex-col items-center gap-3">
+        <ThermalPreviewFrame title="معاينة ملصق تعريف الجهاز (80mm — بدون تليفون)">
+          <div className="space-y-1.5 text-right">
             <div className="flex justify-between">
-              <span className="font-bold">فاتورة مرتبطة:</span>
-              <span dir="ltr">{linkedInvoiceCode.trim()}</span>
+              <span className="font-bold">رقم الصيانة:</span>
+              <span dir="ltr">{createdCode ?? 'MNT-XXXXXX'}</span>
             </div>
-          ) : null}
-          <div className="text-[11px] text-neutral-500">
-            لا يُطبع رقم التليفون على الملصق الخارجي للجهاز (FR-MNT-02).
+            <div className="flex justify-between">
+              <span className="font-bold">العميل:</span>
+              <span>{customerName || '—'}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="font-bold">الجهاز:</span>
+              <span>{deviceType || '—'}</span>
+            </div>
+            {linkedInvoiceCode.trim() ? (
+              <div className="flex justify-between">
+                <span className="font-bold">فاتورة مرتبطة:</span>
+                <span dir="ltr">{linkedInvoiceCode.trim()}</span>
+              </div>
+            ) : null}
+            <div className="text-[11px] text-neutral-500">
+              لا يُطبع رقم التليفون على الملصق الخارجي للجهاز (FR-MNT-02).
+            </div>
           </div>
-        </div>
-      </ThermalPreviewFrame>
+        </ThermalPreviewFrame>
+        <Button
+          type="button"
+          size="lg"
+          className="w-full max-w-[308px] print:hidden"
+          onClick={() => window.print()}
+        >
+          <Printer className="h-5 w-5" />
+          <span>طباعة ملصق الصيانة ({createdCode ?? 'MNT-'})</span>
+        </Button>
+      </div>
     </div>
   );
 }

@@ -185,7 +185,52 @@ export class PrismaSalesRepository {
         }
       }
 
-      const totals = calculateInvoiceTotalsWithSurcharge(input.lines, serverCommissionRatePct);
+      // S7: Resolve products FIRST so DB catalog retailPrice is authoritative (never trust client baseUnitPrice)
+      const frozenCosts = new Map<number, number>();
+      const productMap = new Map<number, { id: string; isService: boolean; nameAr: string }>();
+      const requestedByProduct = new Map<string, { qty: number; nameAr: string }>();
+      const serverPricedLines = [...input.lines];
+
+      for (let i = 0; i < input.lines.length; i++) {
+        const line = input.lines[i]!;
+        const maybeProduct = await tx.product.findFirst({
+          where: {
+            OR: [
+              { id: line.id.match(/^[0-9a-f-]{36}$/i) ? line.id : undefined },
+              { internalCode: line.id },
+            ].filter((c): c is { id: string } | { internalCode: string } =>
+              Object.values(c).some((v) => v !== undefined),
+            ),
+          },
+        });
+
+        if (!maybeProduct) {
+          frozenCosts.set(i, 0);
+          continue;
+        }
+
+        const isService = maybeProduct.productType === 'SERVICE';
+        productMap.set(i, { id: maybeProduct.id, isService, nameAr: maybeProduct.nameAr });
+        frozenCosts.set(i, toNum(maybeProduct.movingAvgCost));
+        serverPricedLines[i] = {
+          ...line,
+          baseUnitPrice: toNum(maybeProduct.retailPrice),
+        };
+
+        if (!isService) {
+          const agg = requestedByProduct.get(maybeProduct.id) ?? {
+            qty: 0,
+            nameAr: maybeProduct.nameAr,
+          };
+          agg.qty = roundQty(agg.qty + line.qty);
+          requestedByProduct.set(maybeProduct.id, agg);
+        }
+      }
+
+      const totals = calculateInvoiceTotalsWithSurcharge(
+        serverPricedLines,
+        serverCommissionRatePct,
+      );
       const rawPaid =
         input.paidAmount !== undefined
           ? input.paidAmount
@@ -245,44 +290,9 @@ export class PrismaSalesRepository {
       }
 
       const code = await nextDocumentCode(tx, 'INV', 6);
-      const frozenCosts = new Map<number, number>();
-      const productMap = new Map<number, { id: string; isService: boolean; nameAr: string }>();
 
       // Validate stock availability before confirming (F5: aggregate duplicate lines per productId)
       if (input.confirmNow) {
-        const requestedByProduct = new Map<string, { qty: number; nameAr: string }>();
-        for (let i = 0; i < input.lines.length; i++) {
-          const line = input.lines[i]!;
-          const maybeProduct = await tx.product.findFirst({
-            where: {
-              OR: [
-                { id: line.id.match(/^[0-9a-f-]{36}$/i) ? line.id : undefined },
-                { internalCode: line.id },
-              ].filter((c): c is { id: string } | { internalCode: string } =>
-                Object.values(c).some((v) => v !== undefined),
-              ),
-            },
-          });
-
-          if (!maybeProduct) {
-            frozenCosts.set(i, 0);
-            continue;
-          }
-
-          const isService = maybeProduct.productType === 'SERVICE';
-          productMap.set(i, { id: maybeProduct.id, isService, nameAr: maybeProduct.nameAr });
-          frozenCosts.set(i, toNum(maybeProduct.movingAvgCost));
-
-          if (!isService) {
-            const agg = requestedByProduct.get(maybeProduct.id) ?? {
-              qty: 0,
-              nameAr: maybeProduct.nameAr,
-            };
-            agg.qty = roundQty(agg.qty + line.qty);
-            requestedByProduct.set(maybeProduct.id, agg);
-          }
-        }
-
         for (const [prodId, reqInfo] of requestedByProduct.entries()) {
           const balance = await tx.stockBalance.findUnique({
             where: {

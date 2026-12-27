@@ -562,15 +562,18 @@ export function createReportsRouter(sessions: SessionStore): Router {
         : undefined;
 
     try {
-      const [invoices, expenses] = await Promise.all([
+      const [invoices, expenses, expenseRows] = await Promise.all([
         prisma.salesInvoice.findMany({
           where: {
             status: 'CONFIRMED',
             ...(dateFilter ? { createdAt: dateFilter } : {}),
           },
+          orderBy: { createdAt: 'desc' },
           include: {
+            customer: { select: { name: true } },
             lines: {
               select: {
+                descriptionAr: true,
                 qty: true,
                 frozenUnitCost: true,
                 returnedQty: true,
@@ -584,7 +587,55 @@ export function createReportsRouter(sessions: SessionStore): Router {
           where: dateFilter ? { expenseDate: dateFilter } : {},
           _sum: { amount: true },
         }),
+        prisma.expense.findMany({
+          where: dateFilter ? { expenseDate: dateFilter } : {},
+          orderBy: { expenseDate: 'desc' },
+          take: 200,
+          select: {
+            categoryAr: true,
+            descriptionAr: true,
+            amount: true,
+            expenseDate: true,
+          },
+        }),
       ]);
+
+      // Build itemized breakdown of every sold/maintenance line so OWNER sees where every EGP came from
+      const soldItems = invoices.flatMap((inv) =>
+        inv.lines
+          .map((l) => {
+            const totalQty = Number(l.qty);
+            const retQty = Number(l.returnedQty);
+            const netQty = Math.max(0, totalQty - retQty);
+            if (netQty <= 0 || totalQty <= 0) return null;
+            const lineBase = Math.max(
+              0,
+              totalQty * Number(l.baseUnitPrice) - Number(l.discountAmount),
+            );
+            const netRevenue = roundMoney(lineBase * (netQty / totalQty));
+            const frozenCost = roundMoney(netQty * Number(l.frozenUnitCost));
+            return {
+              invoiceCode: inv.code,
+              sourceType: inv.sourceType,
+              createdAt: inv.createdAt.toISOString(),
+              customerName: inv.customer.name,
+              descriptionAr: l.descriptionAr,
+              qtySold: netQty,
+              returnedQty: retQty,
+              netRevenue,
+              frozenCost,
+              lineProfit: roundMoney(netRevenue - frozenCost),
+            };
+          })
+          .filter((item): item is NonNullable<typeof item> => item !== null),
+      );
+
+      const expensesBreakdown = expenseRows.map((e) => ({
+        categoryAr: e.categoryAr,
+        descriptionAr: e.descriptionAr,
+        amount: roundMoney(Number(e.amount)),
+        expenseDate: e.expenseDate.toISOString(),
+      }));
 
       // #15: Subtract returned base amounts from revenue consistently with COGS
       const netBaseRevenue = roundMoney(
@@ -624,6 +675,8 @@ export function createReportsRouter(sessions: SessionStore): Router {
           cogsFrozenIssueCost,
           operatingExpenses,
         }),
+        soldItems,
+        expensesBreakdown,
       });
     } catch (error) {
       if (error instanceof DatabaseUnavailableError) {

@@ -92,21 +92,21 @@ export function ThermalPreviewFrame({
 }): React.JSX.Element {
   return (
     <div className={cn('flex flex-col items-center gap-3', className)}>
-      <span className="text-sm font-semibold text-muted-foreground">{title}</span>
+      <span className="text-sm font-semibold text-muted-foreground print:hidden">{title}</span>
       <div
         dir="rtl"
-        className="thermal-print-target w-[308px] rounded-md border-2 border-dashed border-slate-400 bg-white p-3.5 font-sans text-black shadow-md print:m-0 print:w-[76mm] print:rounded-none print:border-0 print:p-2 print:shadow-none"
+        className="thermal-print-target w-[308px] rounded-md border-2 border-dashed border-slate-400 bg-white p-3.5 font-sans text-black shadow-md print:m-0 print:w-[72mm] print:rounded-none print:border-0 print:p-1.5 print:shadow-none"
       >
-        <div className="border-b border-dashed border-slate-500 pb-2.5 text-center">
+        <div className="border-b border-dashed border-slate-500 pb-2 text-center print:pb-1.5">
           <img
             src="./branding/modern-store-horizontal-light.svg"
             alt="شعار مودرن أستور"
-            className="mx-auto mb-1.5 h-8 w-auto object-contain"
+            className="mx-auto mb-1 h-7 w-auto object-contain print:h-6"
           />
-          <p className="text-base font-bold leading-tight">{APP_METADATA.brandNameAr}</p>
-          <p className="text-[11px] text-slate-700">{APP_METADATA.brandSubtitleAr}</p>
+          <p className="text-sm font-bold leading-tight">{APP_METADATA.brandNameAr}</p>
+          <p className="text-[10px] text-slate-700">{APP_METADATA.brandSubtitleAr}</p>
         </div>
-        <div className="pt-2.5 text-xs leading-relaxed">{children}</div>
+        <div className="pt-2 text-[11px] leading-snug print:pt-1.5">{children}</div>
       </div>
     </div>
   );
@@ -130,6 +130,7 @@ export interface StandardThermalReceiptProps {
   deviceSummary?: string;
   paymentMethodLabel?: string;
   items: ThermalReceiptItemRow[];
+  discountAmount?: number;
   totalAmount: number;
   paidAmount?: number;
   remainingAmount?: number;
@@ -154,6 +155,7 @@ export function StandardThermalReceipt({
   deviceSummary,
   paymentMethodLabel,
   items,
+  discountAmount,
   totalAmount,
   paidAmount,
   remainingAmount,
@@ -234,7 +236,13 @@ export function StandardThermalReceipt({
           </tbody>
         </table>
 
-        <div className="space-y-1 border-t-2 border-slate-800 pt-2 text-xs">
+        <div className="space-y-1 border-t-2 border-slate-800 pt-1.5 text-xs">
+          {discountAmount !== undefined && discountAmount > 0 ? (
+            <div className="flex items-center justify-between text-[11px] font-bold">
+              <span>الخصم:</span>
+              <span className="tabular-nums">-{discountAmount.toLocaleString('ar-EG')} ج.م</span>
+            </div>
+          ) : null}
           <div className="flex items-center justify-between text-sm font-black">
             <span>الإجمالي النهائي:</span>
             <span className="tabular-nums">{totalAmount.toLocaleString('ar-EG')} ج.م</span>

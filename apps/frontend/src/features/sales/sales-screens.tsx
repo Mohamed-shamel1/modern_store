@@ -27,6 +27,7 @@ interface CartLine {
   descriptionAr: string;
   qty: number;
   baseUnitPrice: number;
+  discountAmount: number;
 }
 
 /**
@@ -58,6 +59,7 @@ export function PosScreen(): React.JSX.Element {
     customerName: string;
     paymentMethodLabel: string;
     items: Array<{ name: string; qty: number; unitPrice: number; lineTotal: number }>;
+    discountAmount?: number;
     totalAmount: number;
     paidAmount: number;
     remainingAmount: number;
@@ -109,10 +111,21 @@ export function PosScreen(): React.JSX.Element {
       .slice(0, 60);
   }, [products, productSearch, categoryFilter]);
 
-  const subtotal = React.useMemo(
+  const isOwner = currentUser?.role === 'OWNER';
+  const grossSubtotal = React.useMemo(
     () => cart.reduce((sum, line) => sum + line.qty * line.baseUnitPrice, 0),
     [cart],
   );
+  const totalDiscount = React.useMemo(
+    () =>
+      cart.reduce(
+        (sum, line) =>
+          sum + Math.min(line.qty * line.baseUnitPrice, Math.max(0, line.discountAmount)),
+        0,
+      ),
+    [cart],
+  );
+  const subtotal = Math.max(0, grossSubtotal - totalDiscount);
 
   const addProductDirect = (product: ProductDto) => {
     setCart((prev) => {
@@ -127,6 +140,7 @@ export function PosScreen(): React.JSX.Element {
           descriptionAr: product.nameAr,
           qty: 1,
           baseUnitPrice: product.retailPrice,
+          discountAmount: 0,
         },
       ];
     });
@@ -155,6 +169,7 @@ export function PosScreen(): React.JSX.Element {
             descriptionAr: l.descriptionAr,
             qty: l.qty,
             baseUnitPrice: l.baseUnitPrice,
+            ...(isOwner && l.discountAmount > 0 ? { discountAmount: l.discountAmount } : {}),
           })),
         }),
       });
@@ -177,6 +192,7 @@ export function PosScreen(): React.JSX.Element {
           unitPrice: l.customerUnitPrice ?? (l.qty > 0 ? l.customerLineTotal / l.qty : 0),
           lineTotal: l.customerLineTotal,
         })),
+        discountAmount: saved.totals?.discountAmount ?? 0,
         totalAmount: savedTotal,
         paidAmount: savedPaid,
         remainingAmount: savedRemaining,
@@ -436,8 +452,39 @@ export function PosScreen(): React.JSX.Element {
                     }}
                   />
                   <div className="w-28 text-left font-bold tabular-nums">
-                    {formatCurrencyEgp(line.qty * line.baseUnitPrice)}
+                    {formatCurrencyEgp(
+                      Math.max(0, line.qty * line.baseUnitPrice - (line.discountAmount || 0)),
+                    )}
                   </div>
+                  {isOwner ? (
+                    <div className="flex items-center gap-1">
+                      <label
+                        htmlFor={`disc-${line.productId}`}
+                        className="text-[11px] font-semibold text-muted-foreground"
+                      >
+                        خصم:
+                      </label>
+                      <Input
+                        id={`disc-${line.productId}`}
+                        type="number"
+                        min={0}
+                        max={line.qty * line.baseUnitPrice}
+                        step="0.01"
+                        className="h-8 w-20 text-xs tabular-nums"
+                        value={line.discountAmount > 0 ? String(line.discountAmount) : ''}
+                        placeholder="0"
+                        onChange={(e) => {
+                          const raw = Math.max(0, Number(e.target.value) || 0);
+                          const capped = Math.min(line.qty * line.baseUnitPrice, raw);
+                          setCart((prev) =>
+                            prev.map((l) =>
+                              l.productId === line.productId ? { ...l, discountAmount: capped } : l,
+                            ),
+                          );
+                        }}
+                      />
+                    </div>
+                  ) : null}
                   <Button
                     type="button"
                     size="sm"
@@ -469,6 +516,11 @@ export function PosScreen(): React.JSX.Element {
                   ) : null}
                 </FormField>
                 <div className="text-left">
+                  {totalDiscount > 0 ? (
+                    <div className="text-xs font-bold text-amber-600 tabular-nums dark:text-amber-400">
+                      إجمالي الخصم: -{formatCurrencyEgp(totalDiscount)}
+                    </div>
+                  ) : null}
                   <div className="text-sm text-muted-foreground">إجمالي الفاتورة</div>
                   <div className="text-2xl font-extrabold tabular-nums">
                     {formatCurrencyEgp(subtotal)}
@@ -546,6 +598,7 @@ export function PosScreen(): React.JSX.Element {
                 customerName={lastInvoiceMeta.customerName}
                 paymentMethodLabel={lastInvoiceMeta.paymentMethodLabel}
                 items={lastInvoiceMeta.items}
+                discountAmount={lastInvoiceMeta.discountAmount}
                 totalAmount={lastInvoiceMeta.totalAmount}
                 paidAmount={lastInvoiceMeta.paidAmount}
                 remainingAmount={lastInvoiceMeta.remainingAmount}
@@ -571,10 +624,14 @@ export function PosScreen(): React.JSX.Element {
                     name: l.descriptionAr,
                     qty: l.qty,
                     unitPrice: l.baseUnitPrice,
-                    lineTotal: l.qty * l.baseUnitPrice,
+                    lineTotal: Math.max(
+                      0,
+                      l.qty * l.baseUnitPrice - (isOwner ? l.discountAmount : 0),
+                    ),
                   }))
                 : [{ name: 'أضف أصنافاً للسلة للمعاينة', qty: 0, unitPrice: 0, lineTotal: 0 }]
             }
+            discountAmount={isOwner ? totalDiscount : 0}
             totalAmount={subtotal}
             operatorName={operatorName.trim() || currentUser?.displayNameAr || '—'}
             operatorLabel="البائع"
@@ -597,6 +654,7 @@ interface SaleInvoiceRow {
   paymentMethod: string;
   customerReceiptText?: string;
   totals: {
+    discountAmount?: number;
     customerPayable: number;
     lines?: Array<{
       id: string;
