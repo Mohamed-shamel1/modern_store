@@ -32,7 +32,7 @@ const createSaleSchema = z.object({
   customerName: z.string().trim().min(2, 'اسم العميل مطلوب في كل فاتورة'),
   customerPhone: z.string().trim().max(40).optional().nullable(),
   paymentMethod: z.enum(['CASH', 'VODAFONE_CASH', 'INSTAPAY', 'CREDIT']).default('CASH'),
-  paidAmount: z.number().min(0).default(0),
+  paidAmount: z.number().min(0).optional(),
   sellerCommissionRatePct: z.number().min(0).max(100).default(0),
   confirmNow: z.boolean().default(false),
   lines: z
@@ -96,7 +96,13 @@ export function createMemorySalesStore(): SalesServicePort {
         input.lines,
         input.sellerCommissionRatePct,
       );
-      const paidAmount = roundMoney(Math.min(totals.customerPayable, input.paidAmount));
+      const rawPaid =
+        input.paidAmount !== undefined
+          ? input.paidAmount
+          : input.paymentMethod === 'CREDIT'
+            ? 0
+            : totals.customerPayable;
+      const paidAmount = roundMoney(Math.min(totals.customerPayable, rawPaid));
       const remainingAmount = roundMoney(Math.max(0, totals.customerPayable - paidAmount));
 
       // OD-02: Phone mandatory on Credit sales (any unpaid remaining balance)

@@ -54,7 +54,8 @@ const approveStocktakeBatchSchema = z.object({
         countedQty: z.number().min(0),
       }),
     )
-    .min(1, 'يجب إدخال صنف واحد على الأقل للجرد'),
+    .min(1, 'يجب إدخال صنف واحد على الأقل للجرد')
+    .max(500, 'الحد الأقصى 500 صنف في جلسة الجرد الواحدة'),
 });
 
 const profitSummarySchema = z.object({
@@ -193,23 +194,38 @@ export function createReportsRouter(sessions: SessionStore): Router {
         });
 
         if (varianceQty !== 0) {
-          const updatedBalance = existingBalance
-            ? await tx.stockBalance.update({
-                where: { id: existingBalance.id },
-                data: {
-                  onHandQty: { increment: new Prisma.Decimal(varianceQty.toFixed(3)) },
-                  lastMovementAt: now,
-                },
-              })
-            : await tx.stockBalance.create({
-                data: {
-                  productId: product.id,
-                  locationId: location.id,
-                  onHandQty: new Prisma.Decimal(parsed.data.countedQty.toFixed(3)),
-                  reservedQty: new Prisma.Decimal(0),
-                  lastMovementAt: now,
-                },
-              });
+          let balanceAfterDecimal: Prisma.Decimal;
+          if (existingBalance) {
+            // S4: Optimistic concurrency guard — fail if another movement occurred since read
+            const guardUpdate = await tx.stockBalance.updateMany({
+              where: {
+                id: existingBalance.id,
+                lastMovementAt: existingBalance.lastMovementAt,
+              },
+              data: {
+                onHandQty: { increment: new Prisma.Decimal(varianceQty.toFixed(3)) },
+                lastMovementAt: now,
+              },
+            });
+            if (guardUpdate.count === 0) {
+              throw new Error(`STALE_STOCKTAKE:${product.nameAr}`);
+            }
+            const refreshed = await tx.stockBalance.findUniqueOrThrow({
+              where: { id: existingBalance.id },
+            });
+            balanceAfterDecimal = refreshed.onHandQty;
+          } else {
+            const created = await tx.stockBalance.create({
+              data: {
+                productId: product.id,
+                locationId: location.id,
+                onHandQty: new Prisma.Decimal(parsed.data.countedQty.toFixed(3)),
+                reservedQty: new Prisma.Decimal(0),
+                lastMovementAt: now,
+              },
+            });
+            balanceAfterDecimal = created.onHandQty;
+          }
 
           const unitCost = Number(product.movingAvgCost);
           await tx.stockMovement.create({
@@ -218,7 +234,7 @@ export function createReportsRouter(sessions: SessionStore): Router {
               locationId: location.id,
               movementType: 'STOCKTAKE_ADJUSTMENT',
               qtyDelta: new Prisma.Decimal(varianceQty.toFixed(3)),
-              balanceAfter: updatedBalance.onHandQty,
+              balanceAfter: balanceAfterDecimal,
               unitCost: new Prisma.Decimal(unitCost.toFixed(2)),
               totalCost: new Prisma.Decimal(
                 roundMoney(Math.abs(varianceQty) * unitCost).toFixed(2),
@@ -253,6 +269,22 @@ export function createReportsRouter(sessions: SessionStore): Router {
 
       res.status(200).json(result);
     } catch (error) {
+      if (error instanceof Error && error.message.startsWith('PRODUCT_NOT_FOUND:')) {
+        const name = error.message.replace('PRODUCT_NOT_FOUND:', '');
+        res.status(404).json({
+          code: 'PRODUCT_NOT_FOUND',
+          messageAr: `الصنف "${name}" غير موجود في قاعدة البيانات — تم إلغاء جلسة الجرد بالكامل`,
+        });
+        return;
+      }
+      if (error instanceof Error && error.message.startsWith('STALE_STOCKTAKE:')) {
+        const name = error.message.replace('STALE_STOCKTAKE:', '');
+        res.status(409).json({
+          code: 'STALE_STOCKTAKE_CONFLICT',
+          messageAr: `تعذر اعتماد الجرد للصنف "${name}" لحدوث حركة مخزون أخرى في نفس اللحظة — يرجى تحديث الأرصدة والمحاولة مجدداً`,
+        });
+        return;
+      }
       if (error instanceof DatabaseUnavailableError) {
         res.status(503).json({
           code: 'DATABASE_UNAVAILABLE',
@@ -278,6 +310,18 @@ export function createReportsRouter(sessions: SessionStore): Router {
       return;
     }
 
+    const seenProductIds = new Set<string>();
+    for (const item of parsed.data.items) {
+      if (seenProductIds.has(item.productId)) {
+        res.status(400).json({
+          code: 'DUPLICATE_PRODUCT_IN_BATCH',
+          messageAr: `الصنف "${item.productNameAr}" مكرر داخل نفس جلسة الجرد`,
+        });
+        return;
+      }
+      seenProductIds.add(item.productId);
+    }
+
     const prisma = getPrismaClient();
     if (!prisma) {
       res.status(503).json({
@@ -289,16 +333,15 @@ export function createReportsRouter(sessions: SessionStore): Router {
 
     try {
       const result = await prisma.$transaction(async (tx) => {
-        const location =
-          (await tx.location.findUnique({ where: { code: parsed.data.locationCode } })) ??
-          (await tx.location.findFirst({ where: { isDefault: true } })) ??
-          (await tx.location.findFirst());
+        const location = await tx.location.findUnique({
+          where: { code: parsed.data.locationCode },
+        });
         if (!location) {
           return {
             error: {
               status: 400,
               code: 'LOCATION_NOT_FOUND',
-              messageAr: 'الموقع المخزني غير موجود',
+              messageAr: `الموقع المخزني "${parsed.data.locationCode}" غير موجود`,
             },
           };
         }
@@ -326,7 +369,9 @@ export function createReportsRouter(sessions: SessionStore): Router {
 
         for (const item of parsed.data.items) {
           const product = await tx.product.findUnique({ where: { id: item.productId } });
-          if (!product) continue;
+          if (!product) {
+            throw new Error(`PRODUCT_NOT_FOUND:${item.productNameAr}`);
+          }
 
           const existingBalance = await tx.stockBalance.findUnique({
             where: {
@@ -436,6 +481,14 @@ export function createReportsRouter(sessions: SessionStore): Router {
 
       res.status(200).json(result);
     } catch (error) {
+      if (error instanceof Error && error.message.startsWith('PRODUCT_NOT_FOUND:')) {
+        const name = error.message.replace('PRODUCT_NOT_FOUND:', '');
+        res.status(404).json({
+          code: 'PRODUCT_NOT_FOUND',
+          messageAr: `الصنف "${name}" غير موجود في قاعدة البيانات — تم إلغاء جلسة الجرد بالكامل`,
+        });
+        return;
+      }
       if (error instanceof Error && error.message.startsWith('STALE_STOCKTAKE:')) {
         const name = error.message.replace('STALE_STOCKTAKE:', '');
         res.status(409).json({

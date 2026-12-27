@@ -2,6 +2,28 @@
 
 All notable changes to the **Modern Store Desktop ERP (`مودرن أستور`)** project will be documented in this file.
 
+## [1.0.0-rc5] — 2026-12-27
+
+### Fixed (Review Hardening `S1`–`S6`, `S8` visibility, `S9`–`S11`)
+
+- **S1 (Cash Sale Commission Default):** Made `paidAmount` optional in `POST /api/v1/sales/invoices` so cash sales without an explicit paid amount default server-side to `totals.customerPayable` (eliminating phantom receivables when seller commission > 0). Frontend omits `paidAmount` for cash sales when left blank.
+- **S2 (`collectInvoicePayment` Concurrency & Missing Account Guard):** Rejected missing treasury accounts with `400 ACCOUNT_NOT_FOUND` instead of silently skipping. Moved optimistic `salesInvoice.updateMany({ where: { id, remainingAmount } })` before posting treasury/shift/commission rows, returning `409 CONCURRENT_COLLECTION_CONFLICT` on concurrent payments.
+- **S3 (Auto-Lock Overlay & PIN Bypass Fix):** Rendered `PinLoginScreen` as a fixed full-screen overlay (`z-[100]`) instead of unmounting `App`, preserving `PosScreen` cart, customer inputs, and `idempotencyKey` after 15m idle lock. Removed `onCancel` bypass when a session is locked.
+- **S4 (Single-Item Stocktake Concurrency Guard):** Added optimistic `stockBalance.updateMany({ where: { id, lastMovementAt } })` to `POST /api/v1/reports/stocktake/approve`, returning `409 STALE_STOCKTAKE_CONFLICT` on concurrent movement.
+- **S5 (`approve-batch` Tightening):** Added max 500 items cap, duplicate `productId` rejection (`400 DUPLICATE_PRODUCT_IN_BATCH`), strict `locationCode` lookup (`400 LOCATION_NOT_FOUND`), explicit `404 PRODUCT_NOT_FOUND` rollback instead of silent `continue`, and updated UI to submit only explicitly counted rows.
+- **S6 (Treasury Free-Text Collection):** Added `X-Deprecated-Endpoint` response header directing callers to `POST /api/v1/sales/invoices/:id/collect`.
+- **S8 (Damaged Quarantine Visibility):** Exposed `damagedQty` from `GET /api/v1/inventory/balances`, displayed a **تالف (عزل)** column in `InventoryBalancesScreen`, and included the quarantined quantity in `SALES_RETURN_QUARANTINE` `reasonAr`. Full damaged write-off/disposal workflow remains open.
+- **S9 (Named `@page` Print Margins):** Added dedicated `@page sticker` (`58mm auto`, `2mm` margin) + `.sticker-print-target` (`54mm`), restored `@page thermal` bleed (`3mm` margin, `72mm` width), and reclaimed A4 table width (`6mm` page margin, `8mm` padding). Physical printer UAT on 80mm/58mm/A4 remains open.
+- **S10 (Sliding Session TTL & PIN-Change Revocation):** Added sliding TTL renewal in `SessionStore.get()` when remaining lifetime drops below half of `SESSION_TTL_MS`, and wired `sessions.revokeAllForUser(user.id, req.authToken)` in `POST /api/v1/auth/change-pin`.
+- **S11 (`413 PAYLOAD_TOO_LARGE`):** Handled `entity.too.large` in Express global error handler with a clear Arabic message instead of `500 INTERNAL_ERROR`.
+
+### Still Open (Pending PO Decision / Next Iteration)
+
+- **S7:** Server-side catalog pricing vs. negotiated price override decision.
+- **S8 (Write-Off):** Dedicated damaged stock disposal/write-off workflow.
+- **S9 (Hardware UAT):** Physical print verification on 80mm thermal, 58mm sticker, and A4 printers.
+- **Future:** `N1` (`runtime-data/product-images/` inside `.msebkp`), `#24` (`sales_invoices.paymentMethod` DB column), `R3` (partial unique open-shift index), `#27` (PostgreSQL `_test` integration tests), and Windows `.exe` installer packaging.
+
 ## [0.1.0-phase00] — 2026-12-18
 
 ### Added (Phase 00 — Project Foundations & Architecture)

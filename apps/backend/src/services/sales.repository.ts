@@ -186,7 +186,13 @@ export class PrismaSalesRepository {
       }
 
       const totals = calculateInvoiceTotalsWithSurcharge(input.lines, serverCommissionRatePct);
-      const paidAmount = roundMoney(Math.min(totals.customerPayable, input.paidAmount));
+      const rawPaid =
+        input.paidAmount !== undefined
+          ? input.paidAmount
+          : input.paymentMethod === 'CREDIT'
+            ? 0
+            : totals.customerPayable;
+      const paidAmount = roundMoney(Math.min(totals.customerPayable, rawPaid));
       const remainingAmount = roundMoney(Math.max(0, totals.customerPayable - paidAmount));
 
       if (
@@ -533,37 +539,67 @@ export class PrismaSalesRepository {
       const nextRemaining = roundMoney(Math.max(0, remaining - collectAmt));
 
       const account = await tx.treasuryAccount.findUnique({ where: { code: input.accountCode } });
-      if (account) {
-        const activeShift =
-          input.accountCode === 'CASH_MAIN'
-            ? await tx.cashShift.findFirst({ where: { status: 'OPEN', accountId: account.id } })
-            : null;
-        const trxCode = await nextDocumentCode(tx, 'TRX', 7);
-        await tx.treasuryTransaction.create({
-          data: {
-            code: trxCode,
-            accountId: account.id,
-            cashShiftId: activeShift?.id ?? null,
-            txType: 'CUSTOMER_COLLECTION',
-            amount: new Prisma.Decimal(collectAmt.toFixed(2)),
-            customerId: invoice.customerId,
-            referenceType: 'SALES_INVOICE',
-            referenceId: invoice.id,
-            descriptionAr: `تحصيل دفعة آجل لفاتورة ${invoice.code} من ${invoice.customer.name}`,
-            idempotencyKey: input.idempotencyKey ?? null,
-            actorId: input.actorId ?? null,
+      if (!account) {
+        return {
+          error: {
+            status: 400,
+            code: 'ACCOUNT_NOT_FOUND',
+            messageAr: 'حساب الخزينة المحدد غير موجود',
           },
+        };
+      }
+
+      // S2: Optimistic concurrency guard BEFORE posting treasury/commission rows
+      const guardUpdate = await tx.salesInvoice.updateMany({
+        where: {
+          id: invoice.id,
+          remainingAmount: invoice.remainingAmount,
+        },
+        data: {
+          paidAmount: new Prisma.Decimal(nextPaid.toFixed(2)),
+          remainingAmount: new Prisma.Decimal(nextRemaining.toFixed(2)),
+        },
+      });
+      if (guardUpdate.count === 0) {
+        return {
+          error: {
+            status: 409,
+            code: 'CONCURRENT_COLLECTION_CONFLICT',
+            messageAr:
+              'تم تحصيل دفعة أخرى على نفس الفاتورة في نفس اللحظة — يرجى تحديث الشاشة والمحاولة مجدداً',
+          },
+        };
+      }
+
+      const activeShift =
+        input.accountCode === 'CASH_MAIN'
+          ? await tx.cashShift.findFirst({ where: { status: 'OPEN', accountId: account.id } })
+          : null;
+      const trxCode = await nextDocumentCode(tx, 'TRX', 7);
+      await tx.treasuryTransaction.create({
+        data: {
+          code: trxCode,
+          accountId: account.id,
+          cashShiftId: activeShift?.id ?? null,
+          txType: 'CUSTOMER_COLLECTION',
+          amount: new Prisma.Decimal(collectAmt.toFixed(2)),
+          customerId: invoice.customerId,
+          referenceType: 'SALES_INVOICE',
+          referenceId: invoice.id,
+          descriptionAr: `تحصيل دفعة آجل لفاتورة ${invoice.code} من ${invoice.customer.name}`,
+          idempotencyKey: input.idempotencyKey ?? null,
+          actorId: input.actorId ?? null,
+        },
+      });
+      await tx.treasuryAccount.update({
+        where: { id: account.id },
+        data: { currentBalance: { increment: new Prisma.Decimal(collectAmt.toFixed(2)) } },
+      });
+      if (activeShift) {
+        await tx.cashShift.update({
+          where: { id: activeShift.id },
+          data: { expectedCash: { increment: new Prisma.Decimal(collectAmt.toFixed(2)) } },
         });
-        await tx.treasuryAccount.update({
-          where: { id: account.id },
-          data: { currentBalance: { increment: new Prisma.Decimal(collectAmt.toFixed(2)) } },
-        });
-        if (activeShift) {
-          await tx.cashShift.update({
-            where: { id: activeShift.id },
-            data: { expectedCash: { increment: new Prisma.Decimal(collectAmt.toFixed(2)) } },
-          });
-        }
       }
 
       // Unlock proportional commission entitlement on credit collection (OD-04)
@@ -584,12 +620,8 @@ export class PrismaSalesRepository {
         });
       }
 
-      const updated = await tx.salesInvoice.update({
+      const updated = await tx.salesInvoice.findUniqueOrThrow({
         where: { id: invoice.id },
-        data: {
-          paidAmount: new Prisma.Decimal(nextPaid.toFixed(2)),
-          remainingAmount: new Prisma.Decimal(nextRemaining.toFixed(2)),
-        },
         include: {
           customer: { select: { name: true, phone: true } },
           sellerEmployee: { select: { fullName: true } },

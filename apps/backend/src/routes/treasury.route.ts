@@ -230,7 +230,12 @@ export function createTreasuryRouter(store: TreasuryServicePort, sessions: Sessi
     }
   });
 
+  // S6: Legacy free-text collection endpoint; invoice-linked payments should use POST /sales/invoices/:id/collect
   router.post('/collections', async (req: AuthenticatedRequest, res) => {
+    res.setHeader(
+      'X-Deprecated-Endpoint',
+      'Use POST /api/v1/sales/invoices/:id/collect for invoice-linked customer collections',
+    );
     const parsed = recordTxSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ code: 'VALIDATION_ERROR', messageAr: 'بيانات التحصيل غير صحيحة' });

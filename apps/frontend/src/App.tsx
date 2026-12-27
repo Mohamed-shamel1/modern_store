@@ -186,18 +186,6 @@ export function App(): React.JSX.Element {
     );
   }
 
-  if (isLockScreenOpen) {
-    return (
-      <PinLoginScreen
-        onCancel={closeLockScreen}
-        onAuthenticated={(loginResponse) => {
-          setSession(loginResponse.token, loginResponse.user);
-          setPreviewRole(loginResponse.user.role);
-        }}
-      />
-    );
-  }
-
   const handleSelectSection = (key: typeof activeNav.key, defaultTab?: string) => {
     setActiveSection(key, defaultTab);
     setExpandedSections((prev) => ({ ...prev, [key]: true }));
@@ -799,6 +787,24 @@ export function App(): React.JSX.Element {
       </nav>
 
       <ToastContainer />
+
+      {/* S3: Render lock screen as a fixed overlay so PosScreen cart/customer/idempotencyKey never unmount */}
+      {isLockScreenOpen ? (
+        <div
+          className="fixed inset-0 z-[100] overflow-y-auto bg-background"
+          role="dialog"
+          aria-modal="true"
+          aria-label="شاشة قفل النظام"
+        >
+          <PinLoginScreen
+            onCancel={token ? undefined : closeLockScreen}
+            onAuthenticated={(loginResponse) => {
+              setSession(loginResponse.token, loginResponse.user);
+              setPreviewRole(loginResponse.user.role);
+            }}
+          />
+        </div>
+      ) : null}
     </div>
   );
 }

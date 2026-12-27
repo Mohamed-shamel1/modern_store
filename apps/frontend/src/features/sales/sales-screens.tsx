@@ -134,11 +134,11 @@ export function PosScreen(): React.JSX.Element {
 
   const saleMutation = useMutation({
     mutationFn: (confirmNow: boolean) => {
-      const computedPaid = isCredit
+      const explicitPaid = isCredit
         ? Number(paidAmountInput || 0)
         : paidAmountInput !== ''
           ? Number(paidAmountInput)
-          : subtotal;
+          : undefined;
 
       return apiRequest<{ invoice: SaleInvoiceRow }>('/sales/invoices', {
         method: 'POST',
@@ -148,7 +148,7 @@ export function PosScreen(): React.JSX.Element {
           customerName: customerName.trim(),
           customerPhone: customerPhone.trim() || null,
           paymentMethod,
-          paidAmount: computedPaid,
+          ...(explicitPaid !== undefined ? { paidAmount: explicitPaid } : {}),
           confirmNow,
           lines: cart.map((l) => ({
             id: l.productId,

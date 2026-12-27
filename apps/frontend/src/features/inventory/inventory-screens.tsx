@@ -45,6 +45,7 @@ interface BalanceRow {
   locationCode: string;
   onHandQty: number;
   reservedQty: number;
+  damagedQty?: number;
   availableQty: number;
   mwaCost: number | null;
 }
@@ -104,6 +105,17 @@ export function InventoryBalancesScreen(): React.JSX.Element {
       cell: (r) => (
         <Badge variant={r.availableQty <= 0 ? 'danger' : 'success'}>{r.availableQty}</Badge>
       ),
+    },
+    {
+      key: 'damaged',
+      header: 'تالف (عزل)',
+      align: 'center',
+      cell: (r) =>
+        (r.damagedQty ?? 0) > 0 ? (
+          <Badge variant="danger">{r.damagedQty}</Badge>
+        ) : (
+          <span className="tabular-nums text-muted-foreground">0</span>
+        ),
     },
     ...(role === 'OWNER'
       ? [

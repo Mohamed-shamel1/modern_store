@@ -358,10 +358,10 @@ export class SessionStore {
     return record;
   }
 
-  revokeAllForUser(userId: string): number {
+  revokeAllForUser(userId: string, exceptToken?: string): number {
     let removed = 0;
     for (const [token, record] of this.sessions.entries()) {
-      if (record.user.userId === userId) {
+      if (record.user.userId === userId && token !== exceptToken) {
         this.sessions.delete(token);
         removed += 1;
       }
@@ -374,9 +374,14 @@ export class SessionStore {
     if (!record) {
       return null;
     }
-    if (record.expiresAt.getTime() <= Date.now()) {
+    const now = Date.now();
+    if (record.expiresAt.getTime() <= now) {
       this.sessions.delete(token);
       return null;
+    }
+    // S10: Sliding TTL renewal so an active shop shift (e.g. 09:00–23:00) doesn't hit a hard 12h cliff
+    if (record.expiresAt.getTime() - now < SESSION_TTL_MS / 2) {
+      record.expiresAt = new Date(now + SESSION_TTL_MS);
     }
     return record;
   }

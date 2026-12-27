@@ -100,6 +100,8 @@
 
   .thermal-print-target,
   .thermal-print-target *,
+  .sticker-print-target,
+  .sticker-print-target *,
   .a4-print-target,
   .a4-print-target * {
     visibility: visible !important;
@@ -109,13 +111,26 @@
     page: thermal;
     position: static !important;
     margin: 0 auto !important;
-    width: 76mm !important;
-    max-width: 76mm !important;
+    width: 72mm !important;
+    max-width: 72mm !important;
     background: #ffffff !important;
     color: #000000 !important;
     box-shadow: none !important;
     border: none !important;
     page-break-inside: auto !important;
+  }
+
+  .sticker-print-target {
+    page: sticker;
+    position: static !important;
+    margin: 0 auto !important;
+    width: 54mm !important;
+    max-width: 54mm !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    box-shadow: none !important;
+    border: 1px solid #000000 !important;
+    page-break-inside: avoid !important;
   }
 
   .a4-print-target {
@@ -124,7 +139,7 @@
     margin: 0 !important;
     width: 100% !important;
     max-width: none !important;
-    padding: 12mm !important;
+    padding: 8mm !important;
     background: #ffffff !important;
     color: #000000 !important;
     box-shadow: none !important;
@@ -134,12 +149,17 @@
 
 @page thermal {
   size: 80mm auto;
-  margin: 0;
+  margin: 3mm;
+}
+
+@page sticker {
+  size: 58mm auto;
+  margin: 2mm;
 }
 
 @page a4 {
   size: A4 portrait;
-  margin: 10mm;
+  margin: 6mm;
 }
 
 /* Hide native browser number spinner arrows (replaced by RTL +/- NumberStepper) */

@@ -16,6 +16,7 @@ export interface InMemoryBalance {
   locationCode: string;
   onHandQty: number;
   reservedQty: number;
+  damagedQty?: number;
   mwaCost: number;
 }
 

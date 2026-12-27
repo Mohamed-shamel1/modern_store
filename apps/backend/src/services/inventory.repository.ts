@@ -83,6 +83,7 @@ export class PrismaInventoryRepository implements InventoryServicePort {
       locationCode: row.location.code,
       onHandQty: toNum(row.onHandQty),
       reservedQty: toNum(row.reservedQty),
+      damagedQty: toNum(row.damagedQty),
       mwaCost: toNum(row.product.movingAvgCost),
     }));
   }

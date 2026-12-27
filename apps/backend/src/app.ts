@@ -118,6 +118,18 @@ export function createApp(options?: CreateAppOptions): Express {
   // Global Express error handler (#20): prevents unhandled route errors from crashing backend process
   app.use(
     (err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+      if (
+        typeof err === 'object' &&
+        err !== null &&
+        'type' in err &&
+        (err as { type?: string }).type === 'entity.too.large'
+      ) {
+        res.status(413).json({
+          code: 'PAYLOAD_TOO_LARGE',
+          messageAr: 'حجم البيانات المرسلة أكبر من الحد المسموح (1 ميجابايت)',
+        });
+        return;
+      }
       if (err instanceof SyntaxError && 'body' in err) {
         res.status(400).json({
           code: 'INVALID_JSON',

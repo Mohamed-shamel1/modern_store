@@ -192,6 +192,8 @@ export function createAuthRouter(repo: IdentityRepository, sessions: SessionStor
         if (req.authToken) {
           sessions.updateUser(req.authToken, updatedAuthUser);
         }
+        // S10: Revoke all other active sessions for this user after PIN change
+        sessions.revokeAllForUser(user.id, req.authToken);
 
         await repo.recordAudit({
           actorId: user.id,

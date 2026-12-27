@@ -144,13 +144,22 @@ export function StocktakingScreen(): React.JSX.Element {
 
   const approveBatchMutation = useMutation({
     mutationFn: (batchLocation: string) => {
-      const locItems = rows
-        .filter((r) => r.locationCode === batchLocation)
+      const countedItems = rows
+        .filter(
+          (r) =>
+            r.locationCode === batchLocation &&
+            counts[`${r.productId}-${r.locationCode}`] !== undefined,
+        )
         .map((r) => ({
           productId: r.productId,
           productNameAr: r.productNameAr,
-          countedQty: counts[`${r.productId}-${r.locationCode}`] ?? r.onHandQty,
+          countedQty: counts[`${r.productId}-${r.locationCode}`]!,
         }));
+      if (countedItems.length === 0) {
+        return Promise.reject(
+          new Error('أدخل العدد الفعلي لصنف واحد على الأقل قبل اعتماد جلسة الجرد'),
+        );
+      }
       return apiRequest<{
         approved: boolean;
         sessionCode: string;
@@ -168,7 +177,7 @@ export function StocktakingScreen(): React.JSX.Element {
         body: JSON.stringify({
           locationCode: batchLocation,
           reasonAr,
-          items: locItems,
+          items: countedItems,
         }),
       });
     },
@@ -331,20 +340,30 @@ export function StocktakingScreen(): React.JSX.Element {
                 placeholder="مثال: مطابقة جرد فعلي / تالف / خطأ عد"
               />
             </div>
-            {rows.length > 0 && token ? (
-              <Button
-                size="lg"
-                disabled={approveBatchMutation.isPending}
-                onClick={() => approveBatchMutation.mutate(rows[0]!.locationCode)}
-              >
-                <CheckCircle2 className="h-5 w-5" />
-                <span>
-                  {approveBatchMutation.isPending
-                    ? 'جارٍ اعتماد الجلسة...'
-                    : `اعتماد كل الأصناف في جلسة واحدة (${rows.length})`}
-                </span>
-              </Button>
-            ) : null}
+            {rows.length > 0 && token
+              ? (() => {
+                  const batchLocation = rows[0]!.locationCode;
+                  const countedInBatch = rows.filter(
+                    (r) =>
+                      r.locationCode === batchLocation &&
+                      counts[`${r.productId}-${r.locationCode}`] !== undefined,
+                  ).length;
+                  return (
+                    <Button
+                      size="lg"
+                      disabled={approveBatchMutation.isPending || countedInBatch === 0}
+                      onClick={() => approveBatchMutation.mutate(batchLocation)}
+                    >
+                      <CheckCircle2 className="h-5 w-5" />
+                      <span>
+                        {approveBatchMutation.isPending
+                          ? 'جارٍ اعتماد الجلسة...'
+                          : `اعتماد الأصناف المعدودة (${countedInBatch})`}
+                      </span>
+                    </Button>
+                  );
+                })()
+              : null}
           </div>
           {!token ? (
             <EmptyState

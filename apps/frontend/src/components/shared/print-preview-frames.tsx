@@ -295,7 +295,7 @@ export function DeviceStickerLabel({
       <span className="text-xs font-semibold text-muted-foreground">{title}</span>
       <div
         dir="rtl"
-        className="thermal-print-target w-[240px] rounded-md border-2 border-dashed border-slate-500 bg-white p-2.5 text-center text-black shadow-sm print:m-0 print:w-[58mm] print:border print:border-black print:shadow-none"
+        className="sticker-print-target w-[240px] rounded-md border-2 border-dashed border-slate-500 bg-white p-2.5 text-center text-black shadow-sm print:m-0 print:w-[54mm] print:border print:border-black print:shadow-none"
       >
         <p className="text-xs font-black tracking-tight">{APP_METADATA.brandNameAr}</p>
         <p className="truncate text-[11px] font-bold">{productName}</p>

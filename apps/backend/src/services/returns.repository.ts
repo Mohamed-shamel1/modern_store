@@ -330,7 +330,7 @@ export class PrismaReturnsRepository {
               referenceType: 'SALES_RETURN',
               referenceId: salesReturn.id,
               referenceCode: code,
-              reasonAr: `مرتجع تالف (عزل) من فاتورة ${invoice.code}: ${input.reasonAr}`,
+              reasonAr: `مرتجع تالف (عزل — كمية: ${input.returnQty}) من فاتورة ${invoice.code}: ${input.reasonAr}`,
               actorId: input.actorId ?? null,
             },
           });
