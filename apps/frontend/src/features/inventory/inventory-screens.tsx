@@ -400,6 +400,10 @@ export function PurchasesScreen(): React.JSX.Element {
   const [unitCost, setUnitCost] = React.useState('');
   const [landedCostAmount, setLandedCostAmount] = React.useState('0');
   const [paidAmount, setPaidAmount] = React.useState('0');
+  // L10: Track actual payment account so Vodafone Cash / InstaPay purchases don't debit the cash drawer
+  const [paymentAccountCode, setPaymentAccountCode] = React.useState<
+    'CASH_MAIN' | 'VODAFONE_CASH' | 'INSTAPAY'
+  >('CASH_MAIN');
   const [purchaseIdempotencyKey, setPurchaseIdempotencyKey] = React.useState(
     () => `pur-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
   );
@@ -448,6 +452,7 @@ export function PurchasesScreen(): React.JSX.Element {
             locationCode: 'WAREHOUSE',
             landedCostAmount: Number(landedCostAmount) || 0,
             paidAmount: Number(paidAmount) || 0,
+            paymentAccountCode,
             lines: [
               {
                 productId,
@@ -598,6 +603,20 @@ export function PurchasesScreen(): React.JSX.Element {
               step="0.01"
               value={paidAmount}
               onChange={(e) => setPaidAmount(e.target.value)}
+            />
+          </FormField>
+          <FormField id="pur-pay-account" label="دفعت المورد من فين؟">
+            <Select
+              id="pur-pay-account"
+              value={paymentAccountCode}
+              onChange={(e) =>
+                setPaymentAccountCode(e.target.value as 'CASH_MAIN' | 'VODAFONE_CASH' | 'INSTAPAY')
+              }
+              options={[
+                { value: 'CASH_MAIN', label: 'درج النقدية الرئيسي' },
+                { value: 'VODAFONE_CASH', label: 'فودافون كاش' },
+                { value: 'INSTAPAY', label: 'إنستا باي' },
+              ]}
             />
           </FormField>
         </div>

@@ -21,12 +21,15 @@ export function calculateOperationalProfit(params: {
   cogsFrozenIssueCost: number;
   operatingExpenses: number;
   commissionSurcharge?: number;
+  damagedCost?: number;
 }) {
   const commissionSurcharge = roundMoney(params.commissionSurcharge ?? 0);
+  const damagedCost = roundMoney(params.damagedCost ?? 0);
   const netBaseRevenue = roundMoney(params.netBaseRevenue);
   const totalCustomerBilled = roundMoney(netBaseRevenue + commissionSurcharge);
   const grossProfit = roundMoney(netBaseRevenue - params.cogsFrozenIssueCost);
-  const netOperationalProfit = roundMoney(grossProfit - params.operatingExpenses);
+  // L1: Deduct quarantined damaged return cost without creating a duplicate treasury Expense row
+  const netOperationalProfit = roundMoney(grossProfit - params.operatingExpenses - damagedCost);
   return {
     netBaseRevenue,
     commissionSurcharge,
@@ -34,6 +37,7 @@ export function calculateOperationalProfit(params: {
     cogsFrozenIssueCost: roundMoney(params.cogsFrozenIssueCost),
     grossProfit,
     operatingExpenses: roundMoney(params.operatingExpenses),
+    damagedCost,
     netOperationalProfit,
   };
 }
@@ -50,6 +54,7 @@ const approveStocktakeSchema = z.object({
 });
 
 const approveStocktakeBatchSchema = z.object({
+  idempotencyKey: z.string().trim().min(8).max(120).optional(),
   locationCode: z.string().trim().min(1).default('SHOWROOM'),
   reasonAr: z.string().trim().min(2, 'سبب فرق الجرد مطلوب'),
   items: z
@@ -344,6 +349,36 @@ export function createReportsRouter(sessions: SessionStore): Router {
     }
 
     try {
+      // L3: Replay existing session safely on timeout/retry so variance is never double-applied
+      if (parsed.data.idempotencyKey) {
+        const existingSession = await prisma.stocktakeSession.findUnique({
+          where: { idempotencyKey: parsed.data.idempotencyKey },
+          include: {
+            items: {
+              include: { product: { select: { nameAr: true } } },
+            },
+          },
+        });
+        if (existingSession) {
+          res.status(200).json({
+            approved: true,
+            persisted: true,
+            replayed: true,
+            sessionCode: existingSession.code,
+            itemCount: existingSession.items.length,
+            items: existingSession.items.map((it) => ({
+              productId: it.productId,
+              productNameAr: it.product.nameAr,
+              balanceBefore: Number(it.expectedQty),
+              balanceAfter: Number(it.countedQty ?? it.expectedQty),
+              varianceQty: Number(it.varianceQty ?? 0),
+            })),
+            reasonAr: existingSession.notes ?? parsed.data.reasonAr,
+          });
+          return;
+        }
+      }
+
       const result = await prisma.$transaction(async (tx) => {
         const location = await tx.location.findUnique({
           where: { code: parsed.data.locationCode },
@@ -371,6 +406,7 @@ export function createReportsRouter(sessions: SessionStore): Router {
         const session = await tx.stocktakeSession.create({
           data: {
             code: sessionCode,
+            idempotencyKey: parsed.data.idempotencyKey ?? null,
             locationId: location.id,
             status: 'APPROVED',
             notes: parsed.data.reasonAr,
@@ -574,7 +610,7 @@ export function createReportsRouter(sessions: SessionStore): Router {
         : undefined;
 
     try {
-      const [invoices, expenses, expenseRows] = await Promise.all([
+      const [invoices, expenses, expenseRows, damagedAgg] = await Promise.all([
         prisma.salesInvoice.findMany({
           where: {
             status: 'CONFIRMED',
@@ -609,6 +645,14 @@ export function createReportsRouter(sessions: SessionStore): Router {
             descriptionAr: true,
             amount: true,
             expenseDate: true,
+          },
+        }),
+        // L1: Sum quarantined damaged return costs directly from stock_movements (zero double treasury debit)
+        prisma.stockMovement.aggregate({
+          _sum: { totalCost: true },
+          where: {
+            movementType: 'SALES_RETURN_QUARANTINE',
+            ...(dateFilter ? { createdAt: dateFilter } : {}),
           },
         }),
       ]);
@@ -680,6 +724,7 @@ export function createReportsRouter(sessions: SessionStore): Router {
         ),
       );
       const operatingExpenses = roundMoney(Number(expenses._sum.amount ?? 0));
+      const damagedCost = roundMoney(Number(damagedAgg._sum.totalCost ?? 0));
       // M1: Expose total seller commission surcharge separately so report reconciles with customerPayable
       const commissionSurchargeTotal = roundMoney(
         invoices.reduce((sum, inv) => sum + Number(inv.commissionAmount), 0),
@@ -693,6 +738,7 @@ export function createReportsRouter(sessions: SessionStore): Router {
           cogsFrozenIssueCost,
           operatingExpenses,
           commissionSurcharge: commissionSurchargeTotal,
+          damagedCost,
         }),
         soldItems,
         expensesBreakdown,

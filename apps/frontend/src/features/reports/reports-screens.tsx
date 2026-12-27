@@ -46,6 +46,10 @@ export function StocktakingScreen(): React.JSX.Element {
   const [counts, setCounts] = React.useState<Record<string, number>>({});
   const [reasonAr, setReasonAr] = React.useState('مطابقة جرد فعلي');
   const [impactLog, setImpactLog] = React.useState<ApprovedAdjustmentLog[]>([]);
+  // L3: One stable idempotencyKey per stocktake count sheet so retries never double-apply variance
+  const [sheetKey, setSheetKey] = React.useState(
+    () => `stk-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+  );
 
   const balancesQuery = useQuery({
     queryKey: ['inventory-balances', token],
@@ -175,6 +179,7 @@ export function StocktakingScreen(): React.JSX.Element {
         method: 'POST',
         token,
         body: JSON.stringify({
+          idempotencyKey: `${sheetKey}-${batchLocation}`,
           locationCode: batchLocation,
           reasonAr,
           items: countedItems,
@@ -194,6 +199,7 @@ export function StocktakingScreen(): React.JSX.Element {
         at,
       }));
       setImpactLog((prev) => [...entries, ...prev]);
+      setSheetKey(`stk-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
       void queryClient.invalidateQueries({ queryKey: ['inventory-balances'] });
       void queryClient.invalidateQueries({ queryKey: ['catalog-products'] });
       pushToast({
@@ -472,6 +478,7 @@ interface LiveProfitResponse {
     cogsFrozenIssueCost: number;
     grossProfit: number;
     operatingExpenses: number;
+    damagedCost?: number;
     netOperationalProfit: number;
   };
   soldItems?: LiveProfitSoldItem[];
@@ -760,6 +767,20 @@ export function ReportsScreen(): React.JSX.Element {
                       - {formatCurrencyEgp(report.operatingExpenses)}
                     </span>
                   </div>
+                  {(report.damagedCost ?? 0) > 0 ? (
+                    <div className="flex justify-between gap-2 border-b border-slate-200 pb-2">
+                      <div>
+                        <div className="font-semibold">تكلفة بضاعة تالفة (مرتجعات معزولة)</div>
+                        <div className="text-[11px] text-slate-500">
+                          تكلفة الأصناف اللي رجعت تالفة واتعزلت ومش هتتباع تاني (محسوبة بدون خصم
+                          مزدوج من الخزينة).
+                        </div>
+                      </div>
+                      <span className="shrink-0 font-bold text-red-700">
+                        - {formatCurrencyEgp(report.damagedCost!)}
+                      </span>
+                    </div>
+                  ) : null}
                   <div className="flex justify-between gap-2 rounded-lg bg-slate-100 p-3 text-lg font-extrabold">
                     <div>
                       <div>صافي الربح التشغيلي</div>
