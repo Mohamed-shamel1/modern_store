@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Receipt, Wallet } from 'lucide-react';
+import { EXPENSE_CATEGORIES } from '@modern-store/shared-types';
 import { FormField } from '@/components/shared/form-field';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -208,9 +209,13 @@ export function ExpensesScreen(): React.JSX.Element {
   const queryClient = useQueryClient();
 
   const [accountCode, setAccountCode] = React.useState('CASH_MAIN');
-  const [categoryAr, setCategoryAr] = React.useState('كهرباء ومياه');
+  // M3: Start with empty category so nothing is accidentally misfiled as electricity
+  const [categoryAr, setCategoryAr] = React.useState('');
   const [amount, setAmount] = React.useState('');
   const [descriptionAr, setDescriptionAr] = React.useState('');
+  const [idempotencyKey, setIdempotencyKey] = React.useState(
+    () => `exp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+  );
 
   const expenseMutation = useMutation({
     mutationFn: () =>
@@ -222,11 +227,14 @@ export function ExpensesScreen(): React.JSX.Element {
           categoryAr,
           amount: Number(amount),
           descriptionAr,
+          idempotencyKey,
         }),
       }),
     onSuccess: () => {
+      setCategoryAr('');
       setAmount('');
       setDescriptionAr('');
+      setIdempotencyKey(`exp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
       void queryClient.invalidateQueries({ queryKey: ['treasury-balances'] });
       pushToast({
         title: 'تم تسجيل المصروف بنجاح',
@@ -278,13 +286,8 @@ export function ExpensesScreen(): React.JSX.Element {
               value={categoryAr}
               onChange={(e) => setCategoryAr(e.target.value)}
               options={[
-                { value: 'إيجار', label: 'إيجار' },
-                { value: 'كهرباء ومياه', label: 'كهرباء ومياه' },
-                { value: 'مواصلات ونقل', label: 'مواصلات ونقل' },
-                { value: 'صيانة محل ومعدات', label: 'صيانة محل ومعدات' },
-                { value: 'مرتبات وسلف', label: 'مرتبات وسلف' },
-                { value: 'نثريات', label: 'نثريات' },
-                { value: 'مصروف تشغيل', label: 'أخرى (تشغيل)' },
+                { value: '', label: 'اختر التصنيف...' },
+                ...EXPENSE_CATEGORIES.map((cat) => ({ value: cat, label: cat })),
               ]}
             />
           </FormField>
@@ -309,7 +312,9 @@ export function ExpensesScreen(): React.JSX.Element {
         <div className="flex justify-end">
           <Button
             size="lg"
-            disabled={!token || !amount || !descriptionAr || expenseMutation.isPending}
+            disabled={
+              !token || !categoryAr || !amount || !descriptionAr || expenseMutation.isPending
+            }
             onClick={() => expenseMutation.mutate()}
           >
             تسجيل المصروف

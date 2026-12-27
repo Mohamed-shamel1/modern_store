@@ -210,7 +210,9 @@ export class PrismaSettingsAndReportsRepository {
     const sellerStats = new Map<string, { name: string; sales: number; commissions: number }>();
 
     for (const inv of invoices) {
-      const key = dayKey(inv.confirmedAt ?? inv.createdAt);
+      if (!inv.confirmedAt) continue;
+      // M4: Unified period rule — strictly confirmedAt
+      const key = dayKey(inv.confirmedAt);
       const bucket = trendMap.get(key) ?? {
         date: key,
         sales: 0,

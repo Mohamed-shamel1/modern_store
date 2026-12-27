@@ -683,17 +683,15 @@ export class PrismaSalesRepository {
     const rows = await client.salesInvoice.findMany({
       where: {
         status: 'CONFIRMED',
-        OR: [
-          { confirmedAt: { gte: startOfDay, lte: endOfDay } },
-          { createdAt: { gte: startOfDay, lte: endOfDay } },
-        ],
+        // M4: Unified period rule — strictly confirmedAt (enforced non-null by DB CHECK constraint)
+        confirmedAt: { gte: startOfDay, lte: endOfDay },
       },
       include: {
         customer: { select: { name: true, phone: true } },
         sellerEmployee: { select: { fullName: true } },
         lines: true,
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy: { confirmedAt: 'desc' },
     });
 
     const invoices = rows.map(mapInvoiceRow);

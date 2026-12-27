@@ -23,6 +23,7 @@ import { APP_METADATA } from '@modern-store/shared-config';
 import type { SystemHealthResponse } from '@modern-store/shared-types';
 import { EmptyState } from '@/components/shared/states';
 import { ToastContainer } from '@/components/shared/toast-container';
+import { useToastStore } from '@/stores/toast.store';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -103,6 +104,7 @@ export function App(): React.JSX.Element {
     closeLockScreen,
     clearSession,
   } = useAuthStore();
+  const pushToast = useToastStore((state) => state.pushToast);
   const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false);
   const [expandedSections, setExpandedSections] = React.useState<Record<string, boolean>>(() => ({
     [activeSection]: true,
@@ -120,22 +122,63 @@ export function App(): React.JSX.Element {
     }
   }, [activeSection, activeTab]);
 
-  // #19: Auto-lock screen after 15 minutes of inactivity when authenticated
+  // #19 & L6: Auto-lock screen after 15 minutes of inactivity with a 30-second warning
   React.useEffect(() => {
     if (!token || isLockScreenOpen || typeof window === 'undefined') return;
     const IDLE_LIMIT_MS = 15 * 60 * 1000;
+    const WARN_BEFORE_MS = 30 * 1000;
+    let warnTimer = window.setTimeout(() => {
+      pushToast({
+        title: 'سيتم قفل الشاشة خلال 30 ثانية',
+        description: 'حرّك الماوس أو اضغط أي زر لاستمرار العمل — السلة والبيانات محفوظة.',
+        variant: 'warning',
+      });
+    }, IDLE_LIMIT_MS - WARN_BEFORE_MS);
     let timer = window.setTimeout(() => openLockScreen(), IDLE_LIMIT_MS);
     const resetTimer = () => {
+      window.clearTimeout(warnTimer);
       window.clearTimeout(timer);
+      warnTimer = window.setTimeout(() => {
+        pushToast({
+          title: 'سيتم قفل الشاشة خلال 30 ثانية',
+          description: 'حرّك الماوس أو اضغط أي زر لاستمرار العمل — السلة والبيانات محفوظة.',
+          variant: 'warning',
+        });
+      }, IDLE_LIMIT_MS - WARN_BEFORE_MS);
       timer = window.setTimeout(() => openLockScreen(), IDLE_LIMIT_MS);
     };
     const events = ['mousemove', 'keydown', 'click', 'touchstart'] as const;
     events.forEach((ev) => window.addEventListener(ev, resetTimer, { passive: true }));
     return () => {
+      window.clearTimeout(warnTimer);
       window.clearTimeout(timer);
       events.forEach((ev) => window.removeEventListener(ev, resetTimer));
     };
-  }, [token, isLockScreenOpen, openLockScreen]);
+  }, [token, isLockScreenOpen, openLockScreen, pushToast]);
+
+  // L6: Keep Tab keyboard focus trapped inside the lock-screen overlay
+  const lockOverlayRef = React.useRef<HTMLDivElement | null>(null);
+  React.useEffect(() => {
+    if (!isLockScreenOpen) return;
+    const handleTrap = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab' || !lockOverlayRef.current) return;
+      const focusables = lockOverlayRef.current.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      );
+      if (focusables.length === 0) return;
+      const first = focusables[0]!;
+      const last = focusables[focusables.length - 1]!;
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener('keydown', handleTrap);
+    return () => document.removeEventListener('keydown', handleTrap);
+  }, [isLockScreenOpen]);
 
   const effectiveRole = user ? user.role : previewRole;
 
@@ -788,9 +831,10 @@ export function App(): React.JSX.Element {
 
       <ToastContainer />
 
-      {/* S3: Render lock screen as a fixed overlay so PosScreen cart/customer/idempotencyKey never unmount */}
+      {/* S3 & L6: Render lock screen as a fixed focus-trapped overlay so PosScreen cart/customer/idempotencyKey never unmount */}
       {isLockScreenOpen ? (
         <div
+          ref={lockOverlayRef}
           className="fixed inset-0 z-[100] overflow-y-auto bg-background"
           role="dialog"
           aria-modal="true"

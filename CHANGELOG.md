@@ -2,6 +2,32 @@
 
 All notable changes to the **Modern Store Desktop ERP (`مودرن أستور`)** project will be documented in this file.
 
+## [1.0.0-rc6] — 2026-12-27
+
+### Fixed (`8edd6b9`, `b1398e8`, and Review Hardening Phases 1–5)
+
+- **Catalog Pricing & OWNER Discount (`S7`):** Enforced authoritative DB `Product.retailPrice` server-side before invoice totals; restricted non-zero `discountAmount` to `OWNER` (`403 OWNER_REQUIRED_FOR_DISCOUNT`); added discount inputs to POS cart and thermal receipt.
+- **Itemized Stocktake / Profit Report:** Expanded `GET /api/v1/reports/live-profit` with full `soldItems` and uncapped `expensesBreakdown` (`L4`) rendered inside the printable A4 report.
+- **Maintenance Tag & Print Pagination:** Added print button under maintenance intake sticker and re-printable `DeviceStickerLabel` (`MNT-`, zero phone) inside **طلبات الصيانة**. Pulled `.thermal-print-target` / `.sticker-print-target` to `position: fixed; top: 0;` and `.a4-print-target` to `position: absolute; top: 0;` to prevent blank leading pages.
+- **H1 (`UNKNOWN_PRODUCT_LINE`):** Rejected any sale line not matching a catalog product (`400`) instead of billing client price with zero cost/stock deduction.
+- **M1 (Revenue & Commission Reconciliation):** Added optional `commissionSurcharge` and `totalCustomerBilled` to `calculateOperationalProfit`, clarified dashboard revenue card label, and displayed seller commission reconciliation in the `OWNER` profit report (keeping `ERP-28` customer receipt secrecy).
+- **M2 & L5 (Collections & Cairo Midnight):** Computed `todayCollectedTotal` from `treasuryTransaction` (`SALE_PAYMENT`, `CUSTOMER_COLLECTION`) using DST-aware `getCairoStartOfDayUtc`.
+- **M3 (Expense Categories & Idempotency):** Defined shared `EXPENSE_CATEGORIES` in `@modern-store/shared-types` enforced via `z.enum` on `POST /treasury/expenses`; defaulted form select to empty `''`; added `TreasuryTransaction.idempotencyKey` dedupe.
+- **M4 (Unified `confirmedAt` Rule + DB CHECK):** Added versioned migration `20261227000000_m4_confirmed_at_check` (backfills `confirmed_at` from `created_at` then adds `chk_sales_invoices_confirmed_at`); removed `OR createdAt` from `getDailySummary` and `?? createdAt` from dashboard bucketing.
+- **M5 (Legacy Unlinked Collections):** Retired `POST /api/v1/treasury/collections` with `410 ENDPOINT_GONE` directing callers to `/sales/invoices/:id/collect`.
+- **M6 (Concurrent Oversell Guard):** Replaced bare decrement in sales confirmation with `updateMany({ where: { id, onHandQty: { gte: decQty } } })` returning `409 INSUFFICIENT_STOCK`.
+- **L2 & N1 (Single-Item Stocktake & Deterministic Tests):** Returned `503 DATABASE_UNAVAILABLE` instead of fake `200 persisted: false` when DB is absent, and replaced the weakened `if/else` assertion in `reports.test.ts` with two strict `vi.spyOn` assertions (`503` and `400 PRODUCT_ID_REQUIRED`).
+- **L3 (Multi-Location Batch Stocktake):** Rendered one approve button per location in the stocktake screen so multi-location lists never half-commit silently.
+- **L6 (Auto-Lock Warning & Focus Trap):** Added 30-second warning toast before 15m idle lock and `Tab` focus trap inside the lock overlay while preserving mounted `PosScreen` cart state.
+- **L10 & L11 (Purchases & Suppliers):** Added `paymentAccountCode` selector support (default `CASH_MAIN`), stored landed `effectiveUnitCost` in `Product.purchaseCost`, and added normalized Arabic supplier matching (`أإآ/ى/ة` + collapsed whitespace).
+
+### Still Open (Follow-Up / Hardware UAT)
+
+- **L1:** Damaged stock write-off/disposal workflow (`damagedQty` exit + expense loss).
+- **L7:** Physical print UAT on 3+ page A4 report and real 80mm/58mm thermal printers.
+- **L8:** `apps/backend/src/utils/async-handler.ts` exists with unit tests but is not yet wired into route files.
+- **Future:** `N1-old` (`runtime-data/product-images/` inside `.msebkp`), `#24` (`sales_invoices.paymentMethod` DB column), `R3` (partial unique open-shift index), `#27` (isolated PostgreSQL `_test` integration tests), and Windows `.exe` packaging.
+
 ## [1.0.0-rc5] — 2026-12-27
 
 ### Fixed (Review Hardening `S1`–`S6`, `S8` visibility, `S9`–`S11`)

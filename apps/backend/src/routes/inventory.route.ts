@@ -47,6 +47,7 @@ export interface InventoryServicePort {
     locationCode: string;
     landedCostAmount: number;
     paidAmount: number;
+    paymentAccountCode?: 'CASH_MAIN' | 'VODAFONE_CASH' | 'INSTAPAY';
     actorId?: string | null;
     lines: Array<{ productId: string; qty: number; unitCost: number }>;
   }): Promise<InMemoryPurchaseResult>;
@@ -58,6 +59,7 @@ const confirmPurchaseSchema = z.object({
   locationCode: z.string().trim().default('WAREHOUSE'),
   landedCostAmount: z.number().min(0).default(0),
   paidAmount: z.number().min(0).default(0),
+  paymentAccountCode: z.enum(['CASH_MAIN', 'VODAFONE_CASH', 'INSTAPAY']).default('CASH_MAIN'),
   lines: z
     .array(
       z.object({

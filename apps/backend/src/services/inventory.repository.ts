@@ -19,6 +19,17 @@ function toNum(value: Prisma.Decimal | number | null | undefined): number {
   return typeof value === 'number' ? value : value.toNumber();
 }
 
+// L11: Normalize Arabic names so whitespace/alef/ya/ta-marbuta variants match one supplier
+function normalizeArabicName(value: string): string {
+  return value
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ى/g, 'ي')
+    .replace(/ة/g, 'ه')
+    .toLowerCase();
+}
+
 export class InventoryDomainError extends Error {
   constructor(
     public readonly statusCode: number,
@@ -113,6 +124,7 @@ export class PrismaInventoryRepository implements InventoryServicePort {
     locationCode: string;
     landedCostAmount: number;
     paidAmount: number;
+    paymentAccountCode?: 'CASH_MAIN' | 'VODAFONE_CASH' | 'INSTAPAY';
     actorId?: string | null;
     lines: Array<{ productId: string; qty: number; unitCost: number }>;
   }): Promise<InMemoryPurchaseResult> {
@@ -146,15 +158,16 @@ export class PrismaInventoryRepository implements InventoryServicePort {
         );
       }
 
-      // Resolve or create supplier by exact name
-      let supplier = await tx.supplier.findFirst({
-        where: { name: input.supplierName.trim() },
-      });
-      if (!supplier) {
-        supplier = await tx.supplier.create({
-          data: { name: input.supplierName.trim() },
-        });
-      }
+      // L11: Resolve supplier using normalized Arabic matching before creating a new row
+      const trimmedSupplierName = input.supplierName.trim().replace(/\s+/g, ' ');
+      const normalizedTarget = normalizeArabicName(trimmedSupplierName);
+      const allSuppliers = await tx.supplier.findMany({ select: { id: true, name: true } });
+      const matchedSupplier = allSuppliers.find(
+        (s) => normalizeArabicName(s.name) === normalizedTarget,
+      );
+      const supplier = matchedSupplier
+        ? await tx.supplier.findUniqueOrThrow({ where: { id: matchedSupplier.id } })
+        : await tx.supplier.create({ data: { name: trimmedSupplierName } });
 
       const code = await nextDocumentCode(tx, 'PUR', 6);
       const landed = allocateLandedCosts(
@@ -282,10 +295,11 @@ export class PrismaInventoryRepository implements InventoryServicePort {
           },
         });
 
+        // L10: Store landed effectiveUnitCost as purchaseCost so both cost fields share one basis
         await tx.product.update({
           where: { id: line.productId },
           data: {
-            purchaseCost: new Prisma.Decimal(line.unitCost.toFixed(2)),
+            purchaseCost: new Prisma.Decimal(line.effectiveUnitCost.toFixed(2)),
             movingAvgCost: new Prisma.Decimal(nextMwa.toFixed(2)),
           },
         });
@@ -310,15 +324,17 @@ export class PrismaInventoryRepository implements InventoryServicePort {
       }
 
       if (paidAmount > 0) {
-        const cashAccount = await tx.treasuryAccount.findUnique({
-          where: { code: 'CASH_MAIN' },
+        // L10: Debit the actual payment account selected for the supplier (defaults to CASH_MAIN)
+        const payAccountCode = input.paymentAccountCode ?? 'CASH_MAIN';
+        const payAccount = await tx.treasuryAccount.findUnique({
+          where: { code: payAccountCode },
         });
-        if (cashAccount) {
+        if (payAccount) {
           const trxCode = await nextDocumentCode(tx, 'TRX', 7);
           await tx.treasuryTransaction.create({
             data: {
               code: trxCode,
-              accountId: cashAccount.id,
+              accountId: payAccount.id,
               txType: 'PURCHASE_PAYMENT',
               amount: new Prisma.Decimal((-paidAmount).toFixed(2)),
               supplierId: supplier.id,
@@ -330,7 +346,7 @@ export class PrismaInventoryRepository implements InventoryServicePort {
             },
           });
           await tx.treasuryAccount.update({
-            where: { id: cashAccount.id },
+            where: { id: payAccount.id },
             data: {
               currentBalance: {
                 decrement: new Prisma.Decimal(paidAmount.toFixed(2)),

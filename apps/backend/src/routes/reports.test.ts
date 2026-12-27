@@ -1,6 +1,7 @@
 import request from 'supertest';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '../app.js';
+import * as dbService from '../services/database.service.js';
 import { SessionStore } from '../services/identity.repository.js';
 import { calculateOperationalProfit } from './reports.route.js';
 
@@ -56,9 +57,9 @@ describe('Phase 11 Stocktake Stale Guard, Operational Profit & Offline ExcelJS E
       })
       .expect(409);
 
-    // Matching snapshot without productId: returns 400 PRODUCT_ID_REQUIRED when DB is connected (L2),
-    // or 200 persisted:false in pure DB-less unit test environments (e.g., CI).
-    const approved = await request(app)
+    // N1 + L2: Strict deterministic test — returns 503 when DB is unavailable (never fake 200)
+    const nullSpy = vi.spyOn(dbService, 'getPrismaClient').mockReturnValueOnce(null);
+    await request(app)
       .post('/api/v1/reports/stocktake/approve')
       .set('Authorization', `Bearer ${ownerToken}`)
       .send({
@@ -68,13 +69,28 @@ describe('Phase 11 Stocktake Stale Guard, Operational Profit & Offline ExcelJS E
         snapshotLastMovementAt: '2026-12-22T10:00:00.000Z',
         currentLastMovementAt: '2026-12-22T10:00:00.000Z',
         reasonAr: 'عجز جرد',
-      });
-    if (approved.status === 200) {
-      expect(approved.body.varianceQty).toBe(-1);
-    } else {
-      expect(approved.status).toBe(400);
-      expect(approved.body.code).toBe('PRODUCT_ID_REQUIRED');
-    }
+      })
+      .expect(503);
+    nullSpy.mockRestore();
+
+    // N1 + L2: Strict deterministic test — returns 400 PRODUCT_ID_REQUIRED when DB is connected and productId is missing
+    const stubSpy = vi
+      .spyOn(dbService, 'getPrismaClient')
+      .mockReturnValueOnce({} as ReturnType<typeof dbService.getPrismaClient>);
+    const missingIdRes = await request(app)
+      .post('/api/v1/reports/stocktake/approve')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        productNameAr: 'خزان 200 لتر',
+        expectedQty: 5,
+        countedQty: 4,
+        snapshotLastMovementAt: '2026-12-22T10:00:00.000Z',
+        currentLastMovementAt: '2026-12-22T10:00:00.000Z',
+        reasonAr: 'عجز جرد',
+      })
+      .expect(400);
+    expect(missingIdRes.body.code).toBe('PRODUCT_ID_REQUIRED');
+    stubSpy.mockRestore();
 
     // Offline ExcelJS export returns valid XLSX ZIP buffer (starts with "PK")
     const xlsxRes = await request(app)

@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { EXPENSE_CATEGORIES } from '@modern-store/shared-types';
 import { type AuthenticatedRequest, createAuthMiddleware } from '../middleware/auth.middleware.js';
 import { DatabaseUnavailableError, type SessionStore } from '../services/identity.repository.js';
 import { roundMoney } from '../utils/inventory-math.js';
@@ -25,11 +26,14 @@ const closeShiftSchema = z.object({
   varianceReason: z.string().trim().optional().nullable(),
 });
 
-const recordTxSchema = z.object({
+const recordExpenseSchema = z.object({
   accountCode: z.enum(['CASH_MAIN', 'VODAFONE_CASH', 'INSTAPAY']),
   amount: z.number().positive('المبلغ يجب أن يكون أكبر من صفر'),
   descriptionAr: z.string().trim().min(2, 'البيان مطلوب'),
-  categoryAr: z.string().trim().min(2).max(60).optional(),
+  categoryAr: z.enum(EXPENSE_CATEGORIES, {
+    errorMap: () => ({ message: 'يرجى اختيار تصنيف مصروف صحيح من القائمة' }),
+  }),
+  idempotencyKey: z.string().trim().min(4).max(120).optional(),
 });
 
 /**
@@ -126,6 +130,7 @@ export interface TreasuryServicePort {
     descriptionAr: string,
     categoryAr?: string,
     actorId?: string | null,
+    idempotencyKey?: string | null,
   ):
     | { id: string; accountCode: TreasuryAccountCode; amount: number; descriptionAr: string }
     | Promise<{
@@ -231,41 +236,22 @@ export function createTreasuryRouter(store: TreasuryServicePort, sessions: Sessi
     }
   });
 
-  // S6: Legacy free-text collection endpoint; invoice-linked payments should use POST /sales/invoices/:id/collect
-  router.post('/collections', async (req: AuthenticatedRequest, res) => {
-    res.setHeader(
-      'X-Deprecated-Endpoint',
-      'Use POST /api/v1/sales/invoices/:id/collect for invoice-linked customer collections',
-    );
-    const parsed = recordTxSchema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({ code: 'VALIDATION_ERROR', messageAr: 'بيانات التحصيل غير صحيحة' });
-      return;
-    }
-    try {
-      const balance = await store.recordCollection(
-        parsed.data.accountCode,
-        parsed.data.amount,
-        parsed.data.descriptionAr,
-        req.authUser?.userId ?? null,
-      );
-      res.status(201).json({ accountCode: parsed.data.accountCode, balance });
-    } catch (error) {
-      if (error instanceof DatabaseUnavailableError) {
-        res.status(503).json({
-          code: 'DATABASE_UNAVAILABLE',
-          messageAr: 'قاعدة البيانات المحلية غير متصلة حالياً',
-        });
-        return;
-      }
-      res.status(500).json({ code: 'INTERNAL_ERROR', messageAr: 'تعذر تسجيل التحصيل' });
-    }
+  // M5: Disabled legacy unlinked free-text collection endpoint to prevent unreconciled cash vs receivables
+  router.post('/collections', (_req, res) => {
+    res.status(410).json({
+      code: 'ENDPOINT_GONE',
+      messageAr:
+        'تم إيقاف التحصيل الحر غير المرتبط بفاتورة — يرجى تسجيل التحصيل من شاشة الآجل أو العملاء (POST /api/v1/sales/invoices/:id/collect)',
+    });
   });
 
   router.post('/expenses', async (req: AuthenticatedRequest, res) => {
-    const parsed = recordTxSchema.safeParse(req.body);
+    const parsed = recordExpenseSchema.safeParse(req.body);
     if (!parsed.success) {
-      res.status(400).json({ code: 'VALIDATION_ERROR', messageAr: 'بيانات المصروف غير صحيحة' });
+      res.status(400).json({
+        code: 'VALIDATION_ERROR',
+        messageAr: parsed.error.issues[0]?.message ?? 'بيانات المصروف غير صحيحة',
+      });
       return;
     }
     try {
@@ -275,6 +261,7 @@ export function createTreasuryRouter(store: TreasuryServicePort, sessions: Sessi
         parsed.data.descriptionAr,
         parsed.data.categoryAr,
         req.authUser?.userId ?? null,
+        parsed.data.idempotencyKey ?? null,
       );
       res.status(201).json({ expense, balances: await store.getBalances() });
     } catch (error) {

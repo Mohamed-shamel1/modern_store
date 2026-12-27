@@ -20,11 +20,17 @@ export function calculateOperationalProfit(params: {
   netBaseRevenue: number;
   cogsFrozenIssueCost: number;
   operatingExpenses: number;
+  commissionSurcharge?: number;
 }) {
-  const grossProfit = roundMoney(params.netBaseRevenue - params.cogsFrozenIssueCost);
+  const commissionSurcharge = roundMoney(params.commissionSurcharge ?? 0);
+  const netBaseRevenue = roundMoney(params.netBaseRevenue);
+  const totalCustomerBilled = roundMoney(netBaseRevenue + commissionSurcharge);
+  const grossProfit = roundMoney(netBaseRevenue - params.cogsFrozenIssueCost);
   const netOperationalProfit = roundMoney(grossProfit - params.operatingExpenses);
   return {
-    netBaseRevenue: roundMoney(params.netBaseRevenue),
+    netBaseRevenue,
+    commissionSurcharge,
+    totalCustomerBilled,
     cogsFrozenIssueCost: roundMoney(params.cogsFrozenIssueCost),
     grossProfit,
     operatingExpenses: roundMoney(params.operatingExpenses),
@@ -115,23 +121,20 @@ export function createReportsRouter(sessions: SessionStore): Router {
     }
 
     const prisma = getPrismaClient();
-    const fallbackVarianceQty = roundQty(parsed.data.countedQty - parsed.data.expectedQty);
 
-    // L2: In live DB mode, never return a fake success when productId is missing
-    if (prisma && !parsed.data.productId) {
-      res.status(400).json({
-        code: 'PRODUCT_ID_REQUIRED',
-        messageAr: 'معرف الصنف مطلوب لاعتماد الجرد في قاعدة البيانات',
+    // L2: Never return a fake 200 success when PostgreSQL is unavailable
+    if (!prisma) {
+      res.status(503).json({
+        code: 'DATABASE_UNAVAILABLE',
+        messageAr: 'قاعدة البيانات المحلية غير متصلة حالياً — تعذر اعتماد الجرد',
       });
       return;
     }
 
-    if (!parsed.data.productId || !prisma) {
-      res.status(200).json({
-        approved: true,
-        persisted: false,
-        varianceQty: fallbackVarianceQty,
-        reasonAr: parsed.data.reasonAr,
+    if (!parsed.data.productId) {
+      res.status(400).json({
+        code: 'PRODUCT_ID_REQUIRED',
+        messageAr: 'معرف الصنف مطلوب لاعتماد الجرد في قاعدة البيانات',
       });
       return;
     }
@@ -689,6 +692,7 @@ export function createReportsRouter(sessions: SessionStore): Router {
           netBaseRevenue,
           cogsFrozenIssueCost,
           operatingExpenses,
+          commissionSurcharge: commissionSurchargeTotal,
         }),
         soldItems,
         expensesBreakdown,

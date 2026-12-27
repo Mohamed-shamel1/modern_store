@@ -151,9 +151,30 @@ export class PrismaTreasuryRepository {
     descriptionAr: string,
     categoryAr = 'مصروف تشغيل',
     actorId?: string | null,
+    idempotencyKey?: string | null,
   ) {
     const client = this.getClient();
     return client.$transaction(async (tx) => {
+      // M3: Dedupe retried expense requests using TreasuryTransaction.idempotencyKey
+      if (idempotencyKey) {
+        const existingTrx = await tx.treasuryTransaction.findUnique({
+          where: { idempotencyKey },
+        });
+        if (existingTrx) {
+          const existingExp = await tx.expense.findFirst({
+            where: { treasuryTransactionId: existingTrx.id },
+          });
+          if (existingExp) {
+            return {
+              id: existingExp.id,
+              accountCode,
+              amount: toNum(existingExp.amount),
+              descriptionAr: existingExp.descriptionAr,
+            };
+          }
+        }
+      }
+
       const account = await tx.treasuryAccount.findUniqueOrThrow({ where: { code: accountCode } });
       const activeShift =
         accountCode === 'CASH_MAIN'
@@ -170,6 +191,7 @@ export class PrismaTreasuryRepository {
           txType: 'EXPENSE',
           amount: new Prisma.Decimal((-rounded).toFixed(2)),
           descriptionAr,
+          idempotencyKey: idempotencyKey ?? null,
           actorId: actorId ?? null,
         },
       });

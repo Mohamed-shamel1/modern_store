@@ -340,30 +340,33 @@ export function StocktakingScreen(): React.JSX.Element {
                 placeholder="مثال: مطابقة جرد فعلي / تالف / خطأ عد"
               />
             </div>
-            {rows.length > 0 && token
-              ? (() => {
-                  const batchLocation = rows[0]!.locationCode;
-                  const countedInBatch = rows.filter(
+            {rows.length > 0 && token ? (
+              <div className="flex flex-wrap gap-2">
+                {Array.from(new Set(rows.map((r) => r.locationCode))).map((locCode) => {
+                  // L3: One approve button per location so multi-location counts never half-commit silently
+                  const countedInLoc = rows.filter(
                     (r) =>
-                      r.locationCode === batchLocation &&
+                      r.locationCode === locCode &&
                       counts[`${r.productId}-${r.locationCode}`] !== undefined,
                   ).length;
                   return (
                     <Button
+                      key={locCode}
                       size="lg"
-                      disabled={approveBatchMutation.isPending || countedInBatch === 0}
-                      onClick={() => approveBatchMutation.mutate(batchLocation)}
+                      disabled={approveBatchMutation.isPending || countedInLoc === 0}
+                      onClick={() => approveBatchMutation.mutate(locCode)}
                     >
                       <CheckCircle2 className="h-5 w-5" />
                       <span>
                         {approveBatchMutation.isPending
                           ? 'جارٍ اعتماد الجلسة...'
-                          : `اعتماد الأصناف المعدودة (${countedInBatch})`}
+                          : `اعتماد جرد ${LOCATION_LABELS[locCode] ?? locCode} (${countedInLoc})`}
                       </span>
                     </Button>
                   );
-                })()
-              : null}
+                })}
+              </div>
+            ) : null}
           </div>
           {!token ? (
             <EmptyState
@@ -464,6 +467,8 @@ interface LiveProfitResponse {
   commissionSurchargeTotal?: number;
   report: {
     netBaseRevenue: number;
+    commissionSurcharge?: number;
+    totalCustomerBilled?: number;
     cogsFrozenIssueCost: number;
     grossProfit: number;
     operatingExpenses: number;
@@ -767,9 +772,14 @@ export function ReportsScreen(): React.JSX.Element {
                     </span>
                   </div>
                   {(profitQuery.data?.commissionSurchargeTotal ?? 0) > 0 ? (
-                    <div className="flex justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">
+                    <div className="flex flex-wrap justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">
                       <span>
-                        عمولة بائعين محصّلة إضافية على الفواتير (مستبعدة من الإيراد الأساسي)
+                        عمولة بائعين مستحقة (مُحصّلة من العميل فوق الإيراد الأساسي — إجمالي الفواتير:{' '}
+                        {formatCurrencyEgp(
+                          report.totalCustomerBilled ??
+                            report.netBaseRevenue + profitQuery.data!.commissionSurchargeTotal!,
+                        )}
+                        )
                       </span>
                       <span className="shrink-0 tabular-nums">
                         {formatCurrencyEgp(profitQuery.data!.commissionSurchargeTotal!)}

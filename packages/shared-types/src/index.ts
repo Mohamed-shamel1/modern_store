@@ -168,3 +168,20 @@ export interface ProductDto {
   notes: string | null;
   attributes: ProductAttributeValueDto[];
 }
+
+/**
+ * Single source of truth for allowed operating expense categories (M3).
+ * Excludes stock purchases deliberately so goods bought for resale cannot be
+ * double-counted against operational profit (FR-REP-03).
+ */
+export const EXPENSE_CATEGORIES = [
+  'إيجار',
+  'كهرباء ومياه',
+  'مواصلات ونقل',
+  'صيانة محل ومعدات',
+  'مرتبات وسلف',
+  'نثريات',
+  'مصروف تشغيل',
+] as const;
+
+export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number];

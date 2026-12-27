@@ -189,7 +189,7 @@ export function PowerBiDashboard({
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
         <Card>
           <CardHeader className="pb-2">
-            <CardDescription>كل الفلوس اللي دخلت من البيع والصيانة</CardDescription>
+            <CardDescription>إجمالي فواتير البيع والصيانة (شامل أي عمولة بائع)</CardDescription>
             <CardTitle className="text-2xl tabular-nums">
               {formatCurrencyEgp(kpis.totalRevenue)}
             </CardTitle>
