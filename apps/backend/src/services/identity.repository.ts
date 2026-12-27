@@ -336,7 +336,18 @@ export class PrismaIdentityRepository implements IdentityRepository {
 export class SessionStore {
   private sessions = new Map<string, SessionRecord>();
 
+  private pruneExpired(): void {
+    const now = Date.now();
+    for (const [token, record] of this.sessions.entries()) {
+      if (record.expiresAt.getTime() <= now) {
+        this.sessions.delete(token);
+      }
+    }
+  }
+
   create(user: AuthenticatedUserDto): SessionRecord {
+    // #37: Prune expired sessions on every login to prevent unbounded Map growth
+    this.pruneExpired();
     const token = generateSessionToken();
     const record: SessionRecord = {
       token,
@@ -345,6 +356,17 @@ export class SessionStore {
     };
     this.sessions.set(token, record);
     return record;
+  }
+
+  revokeAllForUser(userId: string): number {
+    let removed = 0;
+    for (const [token, record] of this.sessions.entries()) {
+      if (record.user.userId === userId) {
+        this.sessions.delete(token);
+        removed += 1;
+      }
+    }
+    return removed;
   }
 
   get(token: string): SessionRecord | null {

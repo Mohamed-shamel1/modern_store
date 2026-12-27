@@ -74,7 +74,8 @@ export function createApp(options?: CreateAppOptions): Express {
     }),
   );
 
-  app.use(express.json({ limit: '5mb' }));
+  // #38: Tightened JSON body limit (compressed 420px JPEG product images are ~30-60 KB)
+  app.use(express.json({ limit: '1mb' }));
 
   // Local OpenAPI specification & bundled Swagger UI (zero external CDN calls)
   app.get(`${APP_METADATA.apiBasePath}/openapi.json`, (_req, res) => {
