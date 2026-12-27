@@ -205,8 +205,16 @@ export class PrismaSalesRepository {
         });
 
         if (!maybeProduct) {
-          frozenCosts.set(i, 0);
-          continue;
+          // H1: Reject unknown product lines instead of billing client-supplied price with zero stock/cost
+          return {
+            invoice: null as unknown as StoredSaleInvoice,
+            replayed: false,
+            error: {
+              status: 400,
+              code: 'UNKNOWN_PRODUCT_LINE',
+              messageAr: `الصنف "${line.descriptionAr}" غير موجود في قاعدة البيانات — يرجى تحديث قائمة المنتجات والمحاولة مجدداً`,
+            },
+          };
         }
 
         const isService = maybeProduct.productType === 'SERVICE';
@@ -375,12 +383,23 @@ export class PrismaSalesRepository {
               },
             },
           });
-          const updatedBalance = await tx.stockBalance.update({
-            where: { id: balance.id },
+          // M6: Optimistic non-negative stock predicate prevents concurrent overselling of the last unit
+          const decQty = new Prisma.Decimal(line.qty.toFixed(3));
+          const guardUpdate = await tx.stockBalance.updateMany({
+            where: {
+              id: balance.id,
+              onHandQty: { gte: decQty },
+            },
             data: {
-              onHandQty: { decrement: new Prisma.Decimal(line.qty.toFixed(3)) },
+              onHandQty: { decrement: decQty },
               lastMovementAt: now,
             },
+          });
+          if (guardUpdate.count === 0) {
+            throw new Error(`INSUFFICIENT_STOCK:${prod.nameAr}`);
+          }
+          const updatedBalance = await tx.stockBalance.findUniqueOrThrow({
+            where: { id: balance.id },
           });
           await tx.stockMovement.create({
             data: {

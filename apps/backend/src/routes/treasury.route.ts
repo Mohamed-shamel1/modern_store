@@ -29,6 +29,7 @@ const recordTxSchema = z.object({
   accountCode: z.enum(['CASH_MAIN', 'VODAFONE_CASH', 'INSTAPAY']),
   amount: z.number().positive('المبلغ يجب أن يكون أكبر من صفر'),
   descriptionAr: z.string().trim().min(2, 'البيان مطلوب'),
+  categoryAr: z.string().trim().min(2).max(60).optional(),
 });
 
 /**
@@ -272,7 +273,7 @@ export function createTreasuryRouter(store: TreasuryServicePort, sessions: Sessi
         parsed.data.accountCode,
         parsed.data.amount,
         parsed.data.descriptionAr,
-        undefined,
+        parsed.data.categoryAr,
         req.authUser?.userId ?? null,
       );
       res.status(201).json({ expense, balances: await store.getBalances() });

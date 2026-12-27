@@ -461,6 +461,7 @@ interface LiveProfitExpenseItem {
 
 interface LiveProfitResponse {
   invoiceCount: number;
+  commissionSurchargeTotal?: number;
   report: {
     netBaseRevenue: number;
     cogsFrozenIssueCost: number;
@@ -765,6 +766,16 @@ export function ReportsScreen(): React.JSX.Element {
                       {formatCurrencyEgp(report.netOperationalProfit)}
                     </span>
                   </div>
+                  {(profitQuery.data?.commissionSurchargeTotal ?? 0) > 0 ? (
+                    <div className="flex justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">
+                      <span>
+                        عمولة بائعين محصّلة إضافية على الفواتير (مستبعدة من الإيراد الأساسي)
+                      </span>
+                      <span className="shrink-0 tabular-nums">
+                        {formatCurrencyEgp(profitQuery.data!.commissionSurchargeTotal!)}
+                      </span>
+                    </div>
+                  ) : null}
                 </div>
 
                 {/* Itemized Sold Goods & Maintenance Breakdown */}

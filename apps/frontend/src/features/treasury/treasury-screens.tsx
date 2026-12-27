@@ -208,6 +208,7 @@ export function ExpensesScreen(): React.JSX.Element {
   const queryClient = useQueryClient();
 
   const [accountCode, setAccountCode] = React.useState('CASH_MAIN');
+  const [categoryAr, setCategoryAr] = React.useState('كهرباء ومياه');
   const [amount, setAmount] = React.useState('');
   const [descriptionAr, setDescriptionAr] = React.useState('');
 
@@ -218,6 +219,7 @@ export function ExpensesScreen(): React.JSX.Element {
         token,
         body: JSON.stringify({
           accountCode,
+          categoryAr,
           amount: Number(amount),
           descriptionAr,
         }),
@@ -253,7 +255,11 @@ export function ExpensesScreen(): React.JSX.Element {
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs font-semibold text-amber-800 dark:text-amber-300">
+          تنبيه مهم: لا تُسجّل مشتريات البضاعة أو قطع الغيار هنا حتى لا تُخصم من الربح مرتين — سجّلها من
+          قسم <strong>المشتريات</strong>.
+        </div>
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
           <FormField id="exp-acc" label="الحساب">
             <Select
               id="exp-acc"
@@ -263,6 +269,22 @@ export function ExpensesScreen(): React.JSX.Element {
                 { value: 'CASH_MAIN', label: 'درج النقدية الرئيسي' },
                 { value: 'VODAFONE_CASH', label: 'فودافون كاش' },
                 { value: 'INSTAPAY', label: 'إنستا باي' },
+              ]}
+            />
+          </FormField>
+          <FormField id="exp-cat" label="تصنيف المصروف" required>
+            <Select
+              id="exp-cat"
+              value={categoryAr}
+              onChange={(e) => setCategoryAr(e.target.value)}
+              options={[
+                { value: 'إيجار', label: 'إيجار' },
+                { value: 'كهرباء ومياه', label: 'كهرباء ومياه' },
+                { value: 'مواصلات ونقل', label: 'مواصلات ونقل' },
+                { value: 'صيانة محل ومعدات', label: 'صيانة محل ومعدات' },
+                { value: 'مرتبات وسلف', label: 'مرتبات وسلف' },
+                { value: 'نثريات', label: 'نثريات' },
+                { value: 'مصروف تشغيل', label: 'أخرى (تشغيل)' },
               ]}
             />
           </FormField>

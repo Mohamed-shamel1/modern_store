@@ -125,7 +125,8 @@ export class PrismaSettingsAndReportsRepository {
       productsWithBalances,
     ] = await Promise.all([
       client.salesInvoice.findMany({
-        where: { status: 'CONFIRMED', createdAt: { gte: since } },
+        // M4: Filter on confirmedAt consistently with bucketing
+        where: { status: 'CONFIRMED', confirmedAt: { gte: since } },
         include: {
           sellerEmployee: { select: { fullName: true } },
           lines: {
@@ -428,26 +429,35 @@ export class PrismaSettingsAndReportsRepository {
 
   async getLiveDashboardSummary() {
     const client = this.getClient();
-    const startOfDay = new Date();
-    startOfDay.setHours(0, 0, 0, 0);
+    // L5: Use Africa/Cairo DST-aware midnight instead of server local setHours()
+    const startOfDay = getCairoStartOfDayUtc(formatCairoDayKey(new Date()));
 
-    const [todaySales, allOpenMaintenance, treasuryAccounts, openInvoicesDebt] = await Promise.all([
-      client.salesInvoice.aggregate({
-        where: { status: 'CONFIRMED', confirmedAt: { gte: startOfDay } },
-        _sum: { customerPayable: true, paidAmount: true },
-        _count: { id: true },
-      }),
-      client.maintenanceOrder.count({
-        where: { status: { in: ['RECEIVED', 'INSPECTING', 'IN_REPAIR', 'AWAITING_PARTS'] } },
-      }),
-      client.treasuryAccount.findMany({
-        select: { code: true, currentBalance: true },
-      }),
-      client.salesInvoice.aggregate({
-        where: { status: 'CONFIRMED', remainingAmount: { gt: 0 } },
-        _sum: { remainingAmount: true },
-      }),
-    ]);
+    const [todaySales, todayCollections, allOpenMaintenance, treasuryAccounts, openInvoicesDebt] =
+      await Promise.all([
+        client.salesInvoice.aggregate({
+          where: { status: 'CONFIRMED', confirmedAt: { gte: startOfDay } },
+          _sum: { customerPayable: true, paidAmount: true },
+          _count: { id: true },
+        }),
+        // M2: True cash collected today includes old credit invoice collections (not only today's invoices)
+        client.treasuryTransaction.aggregate({
+          where: {
+            txType: { in: ['SALE_PAYMENT', 'CUSTOMER_COLLECTION'] },
+            createdAt: { gte: startOfDay },
+          },
+          _sum: { amount: true },
+        }),
+        client.maintenanceOrder.count({
+          where: { status: { in: ['RECEIVED', 'INSPECTING', 'IN_REPAIR', 'AWAITING_PARTS'] } },
+        }),
+        client.treasuryAccount.findMany({
+          select: { code: true, currentBalance: true },
+        }),
+        client.salesInvoice.aggregate({
+          where: { status: 'CONFIRMED', remainingAmount: { gt: 0 } },
+          _sum: { remainingAmount: true },
+        }),
+      ]);
 
     const balances: Record<string, number> = {};
     for (const acc of treasuryAccounts) {
@@ -457,7 +467,7 @@ export class PrismaSettingsAndReportsRepository {
     return {
       todayInvoiceCount: todaySales._count.id,
       todaySalesTotal: roundMoney(toNum(todaySales._sum.customerPayable)),
-      todayCollectedTotal: roundMoney(toNum(todaySales._sum.paidAmount)),
+      todayCollectedTotal: roundMoney(toNum(todayCollections._sum.amount)),
       customerReceivablesTotal: roundMoney(toNum(openInvoicesDebt._sum.remainingAmount)),
       openMaintenanceCount: allOpenMaintenance,
       treasuryBalances: balances,

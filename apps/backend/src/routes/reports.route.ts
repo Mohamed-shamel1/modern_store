@@ -117,6 +117,15 @@ export function createReportsRouter(sessions: SessionStore): Router {
     const prisma = getPrismaClient();
     const fallbackVarianceQty = roundQty(parsed.data.countedQty - parsed.data.expectedQty);
 
+    // L2: In live DB mode, never return a fake success when productId is missing
+    if (prisma && !parsed.data.productId) {
+      res.status(400).json({
+        code: 'PRODUCT_ID_REQUIRED',
+        messageAr: 'معرف الصنف مطلوب لاعتماد الجرد في قاعدة البيانات',
+      });
+      return;
+    }
+
     if (!parsed.data.productId || !prisma) {
       res.status(200).json({
         approved: true,
@@ -566,9 +575,10 @@ export function createReportsRouter(sessions: SessionStore): Router {
         prisma.salesInvoice.findMany({
           where: {
             status: 'CONFIRMED',
-            ...(dateFilter ? { createdAt: dateFilter } : {}),
+            // M4: Filter by confirmedAt consistently with dashboard bucketing
+            ...(dateFilter ? { confirmedAt: dateFilter } : {}),
           },
-          orderBy: { createdAt: 'desc' },
+          orderBy: { confirmedAt: 'desc' },
           include: {
             customer: { select: { name: true } },
             lines: {
@@ -587,10 +597,10 @@ export function createReportsRouter(sessions: SessionStore): Router {
           where: dateFilter ? { expenseDate: dateFilter } : {},
           _sum: { amount: true },
         }),
+        // L4: Remove take: 200 cap so itemized expenses always sum to operatingExpenses total
         prisma.expense.findMany({
           where: dateFilter ? { expenseDate: dateFilter } : {},
           orderBy: { expenseDate: 'desc' },
-          take: 200,
           select: {
             categoryAr: true,
             descriptionAr: true,
@@ -667,9 +677,14 @@ export function createReportsRouter(sessions: SessionStore): Router {
         ),
       );
       const operatingExpenses = roundMoney(Number(expenses._sum.amount ?? 0));
+      // M1: Expose total seller commission surcharge separately so report reconciles with customerPayable
+      const commissionSurchargeTotal = roundMoney(
+        invoices.reduce((sum, inv) => sum + Number(inv.commissionAmount), 0),
+      );
 
       res.status(200).json({
         invoiceCount: invoices.length,
+        commissionSurchargeTotal,
         report: calculateOperationalProfit({
           netBaseRevenue,
           cogsFrozenIssueCost,

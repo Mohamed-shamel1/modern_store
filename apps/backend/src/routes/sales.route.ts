@@ -353,6 +353,14 @@ export function createSalesRouter(service: SalesServicePort, sessions: SessionSt
         });
         return;
       }
+      if (error instanceof Error && error.message.startsWith('INSUFFICIENT_STOCK:')) {
+        const name = error.message.replace('INSUFFICIENT_STOCK:', '');
+        res.status(409).json({
+          code: 'INSUFFICIENT_STOCK',
+          messageAr: `الكمية غير كافية للصنف "${name}" بسبب عملية بيع متزامنة — يرجى تحديث الأرصدة والمحاولة مجدداً`,
+        });
+        return;
+      }
       if (
         error instanceof Error &&
         error.message.includes('chk_stock_balances_on_hand_non_negative')
