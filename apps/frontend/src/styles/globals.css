@@ -106,6 +106,7 @@
   }
 
   .thermal-print-target {
+    page: thermal;
     position: static !important;
     margin: 0 auto !important;
     width: 76mm !important;
@@ -118,6 +119,7 @@
   }
 
   .a4-print-target {
+    page: a4;
     position: static !important;
     margin: 0 !important;
     width: 100% !important;
@@ -130,8 +132,14 @@
   }
 }
 
-@page {
-  margin: 4mm;
+@page thermal {
+  size: 80mm auto;
+  margin: 0;
+}
+
+@page a4 {
+  size: A4 portrait;
+  margin: 10mm;
 }
 
 /* Hide native browser number spinner arrows (replaced by RTL +/- NumberStepper) */

@@ -120,6 +120,23 @@ export function App(): React.JSX.Element {
     }
   }, [activeSection, activeTab]);
 
+  // #19: Auto-lock screen after 15 minutes of inactivity when authenticated
+  React.useEffect(() => {
+    if (!token || isLockScreenOpen || typeof window === 'undefined') return;
+    const IDLE_LIMIT_MS = 15 * 60 * 1000;
+    let timer = window.setTimeout(() => openLockScreen(), IDLE_LIMIT_MS);
+    const resetTimer = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => openLockScreen(), IDLE_LIMIT_MS);
+    };
+    const events = ['mousemove', 'keydown', 'click', 'touchstart'] as const;
+    events.forEach((ev) => window.addEventListener(ev, resetTimer, { passive: true }));
+    return () => {
+      window.clearTimeout(timer);
+      events.forEach((ev) => window.removeEventListener(ev, resetTimer));
+    };
+  }, [token, isLockScreenOpen, openLockScreen]);
+
   const effectiveRole = user ? user.role : previewRole;
 
   const visibleSections = React.useMemo(
