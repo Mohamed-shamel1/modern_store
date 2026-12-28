@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { APP_METADATA } from '@modern-store/shared-config';
-import { cn } from '@/lib/utils';
+import { cn, formatNumber } from '@/lib/utils';
 
 /**
  * Deterministic offline SVG barcode strip derived from a document/product code
@@ -226,10 +226,10 @@ export function StandardThermalReceipt({
                 <td className="px-1 py-1.5 font-medium leading-tight">{item.name}</td>
                 <td className="px-1 py-1.5 text-center tabular-nums">{item.qty}</td>
                 <td className="px-1 py-1.5 text-center tabular-nums">
-                  {item.unitPrice.toLocaleString('ar-EG')}
+                  {formatNumber(item.unitPrice)}
                 </td>
                 <td className="px-1 py-1.5 text-left font-bold tabular-nums">
-                  {item.lineTotal.toLocaleString('ar-EG')}
+                  {formatNumber(item.lineTotal)}
                 </td>
               </tr>
             ))}
@@ -240,25 +240,23 @@ export function StandardThermalReceipt({
           {discountAmount !== undefined && discountAmount > 0 ? (
             <div className="flex items-center justify-between text-[11px] font-bold">
               <span>الخصم:</span>
-              <span className="tabular-nums">-{discountAmount.toLocaleString('ar-EG')} ج.م</span>
+              <span className="tabular-nums">-{formatNumber(discountAmount)} ج.م</span>
             </div>
           ) : null}
           <div className="flex items-center justify-between text-sm font-black">
             <span>الإجمالي النهائي:</span>
-            <span className="tabular-nums">{totalAmount.toLocaleString('ar-EG')} ج.م</span>
+            <span className="tabular-nums">{formatNumber(totalAmount)} ج.م</span>
           </div>
           {paidAmount !== undefined ? (
             <div className="flex items-center justify-between text-[11px]">
               <span>المدفوع:</span>
-              <span className="font-bold tabular-nums">
-                {paidAmount.toLocaleString('ar-EG')} ج.م
-              </span>
+              <span className="font-bold tabular-nums">{formatNumber(paidAmount)} ج.م</span>
             </div>
           ) : null}
           {remainingAmount !== undefined && remainingAmount > 0 ? (
             <div className="flex items-center justify-between text-[11px] font-bold">
               <span>المتبقي (آجل):</span>
-              <span className="tabular-nums">{remainingAmount.toLocaleString('ar-EG')} ج.م</span>
+              <span className="tabular-nums">{formatNumber(remainingAmount)} ج.م</span>
             </div>
           ) : null}
         </div>

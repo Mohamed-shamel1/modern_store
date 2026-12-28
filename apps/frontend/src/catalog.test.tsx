@@ -53,13 +53,13 @@ describe('Phase 04 Catalog Arabic RTL UI', () => {
         <ProductsScreen role="OWNER" products={sample} />
       </QueryClientProvider>,
     );
-    expect(screen.getByText('تكلفة الشراء')).toBeDefined();
+    expect(screen.getByText('متوسط التكلفة (MWA)')).toBeDefined();
 
     rerender(
       <QueryClientProvider client={queryClient}>
         <ProductsScreen role="STAFF" products={sample} />
       </QueryClientProvider>,
     );
-    expect(screen.queryByText('تكلفة الشراء')).toBeNull();
+    expect(screen.queryByText('متوسط التكلفة (MWA)')).toBeNull();
   });
 });

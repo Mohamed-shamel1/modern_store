@@ -350,6 +350,16 @@ export function ProductFormScreen({ onSaved }: { onSaved?: () => void }): React.
             </FormField>
           </div>
 
+          {productType !== 'SERVICE' &&
+          retailPrice !== '' &&
+          purchaseCost !== '' &&
+          Number(retailPrice) < Number(purchaseCost) ? (
+            <div className="rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-sm font-bold text-red-700 dark:text-red-300">
+              تنبيه: سعر البيع ({retailPrice} ج.م) أقل من تكلفة الشراء ({purchaseCost} ج.م) — كل
+              عملية بيع لهذا الصنف ستظهر كخسارة في تقارير الجرد والأرباح!
+            </div>
+          ) : null}
+
           {/* Product Image Upload (stored locally as compressed Base64 — 100% offline) */}
           <div className="rounded-xl border border-dashed border-border bg-muted/20 p-4">
             <div className="flex flex-wrap items-center gap-4">

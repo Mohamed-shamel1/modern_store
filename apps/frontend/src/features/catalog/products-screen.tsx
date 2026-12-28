@@ -135,12 +135,25 @@ export function ProductsScreen({
                           : `${selectedProduct.availableQty} ${UNIT_LABELS[selectedProduct.unit] ?? ''}`}
                       </p>
                     </div>
-                    {role === 'OWNER' && selectedProduct.purchaseCost !== null ? (
+                    {role === 'OWNER' &&
+                    (selectedProduct.movingAvgCost !== null ||
+                      selectedProduct.purchaseCost !== null) ? (
                       <div className="rounded-xl border border-border bg-background p-3">
-                        <p className="text-xs text-muted-foreground">تكلفة الشراء (صاحب المحل)</p>
-                        <p className="mt-1 text-lg font-bold tabular-nums">
-                          {formatCurrencyEgp(selectedProduct.purchaseCost)}
+                        <p className="text-xs text-muted-foreground">
+                          متوسط التكلفة (MWA — المستخدم بالتقارير)
                         </p>
+                        <p className="mt-1 text-lg font-bold tabular-nums">
+                          {formatCurrencyEgp(
+                            selectedProduct.movingAvgCost ?? selectedProduct.purchaseCost ?? 0,
+                          )}
+                        </p>
+                        {selectedProduct.purchaseCost !== null &&
+                        selectedProduct.movingAvgCost !== null &&
+                        selectedProduct.purchaseCost !== selectedProduct.movingAvgCost ? (
+                          <p className="mt-0.5 text-[11px] text-muted-foreground">
+                            آخر سعر شراء: {formatCurrencyEgp(selectedProduct.purchaseCost)}
+                          </p>
+                        ) : null}
                       </div>
                     ) : null}
                     <div className="rounded-xl border border-border bg-background p-3">
@@ -276,10 +289,26 @@ export function ProductsScreen({
       ? [
           {
             key: 'cost',
-            header: 'تكلفة الشراء',
+            header: 'متوسط التكلفة (MWA)',
             align: 'left' as const,
-            cell: (row: ProductDto) =>
-              row.purchaseCost !== null ? formatCurrencyEgp(row.purchaseCost) : '—',
+            cell: (row: ProductDto) => {
+              const effectiveCost = row.movingAvgCost ?? row.purchaseCost;
+              if (effectiveCost === null) return '—';
+              return (
+                <div>
+                  <div className="font-semibold tabular-nums">
+                    {formatCurrencyEgp(effectiveCost)}
+                  </div>
+                  {row.purchaseCost !== null &&
+                  row.movingAvgCost !== null &&
+                  row.purchaseCost !== row.movingAvgCost ? (
+                    <div className="text-[11px] text-muted-foreground tabular-nums">
+                      آخر شراء: {formatCurrencyEgp(row.purchaseCost)}
+                    </div>
+                  ) : null}
+                </div>
+              );
+            },
           },
         ]
       : []),
@@ -287,7 +316,24 @@ export function ProductsScreen({
       key: 'retail',
       header: 'سعر البيع',
       align: 'left',
-      cell: (row) => <span className="font-bold">{formatCurrencyEgp(row.retailPrice)}</span>,
+      cell: (row) => {
+        const effectiveCost = row.movingAvgCost ?? row.purchaseCost;
+        const isBelowCost =
+          role === 'OWNER' &&
+          row.productType !== 'SERVICE' &&
+          effectiveCost !== null &&
+          row.retailPrice < effectiveCost;
+        return (
+          <div>
+            <span className="font-bold tabular-nums">{formatCurrencyEgp(row.retailPrice)}</span>
+            {isBelowCost ? (
+              <div className="mt-0.5">
+                <Badge variant="danger">أقل من التكلفة</Badge>
+              </div>
+            ) : null}
+          </div>
+        );
+      },
     },
     {
       key: 'actions',

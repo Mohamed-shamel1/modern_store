@@ -186,14 +186,14 @@ describe('System Design & Non-Technical Shop User Simulation', () => {
     fireEvent.click(screen.getByRole('button', { name: 'عرض التفاصيل' }));
     expect(screen.getAllByText('كمبروسر مودرن 200 لتر مجمّع').length).toBeGreaterThanOrEqual(2);
     expect(screen.getByText('طباعة ملصق الجهاز')).toBeDefined();
-    expect(screen.queryByText(/تكلفة الشراء \(صاحب المحل\)/)).toBeNull();
+    expect(screen.queryByText(/متوسط التكلفة \(MWA/)).toBeNull();
 
     rerender(
       <QueryClientProvider client={new QueryClient()}>
         <ProductsScreen role="OWNER" products={sample} />
       </QueryClientProvider>,
     );
-    expect(screen.getByText(/تكلفة الشراء \(صاحب المحل\)/)).toBeDefined();
+    expect(screen.getByText(/متوسط التكلفة \(MWA/)).toBeDefined();
   });
 
   it('CustomersScreen opens dedicated customer sub-page with sales & maintenance invoices', async () => {
